@@ -56,10 +56,85 @@
     // packs load in file name order; "order" puts them in book order
     var byOrder = function (a, b) { return (a.order || 9999) - (b.order || 9999); };
     quests.sort(byOrder); chapters.sort(byOrder);
+    findReveals();
     var errors = document.getElementById("errors");
     errors.textContent = "";
     if (!quests.length) problems.push("Keine Daten geladen.");
     problems.forEach(function (p) { errors.append(el("p", { textContent: p })); });
+  }
+
+  /* ---- Which encounters and intrigues the table knows of ----------------
+     A quest shows the Encounter and Intrigue tokens of its setup checklist.
+     A later one appears once a text that names it has been read: an
+     encounter, an intrigue, a Secret Log entry reached from the quest, or a
+     result that was opened. Never a count of what is still to come. Without a
+     checklist (older content) every existing one shows. */
+  var reveals = {};   // quest id -> { start: {tok: true}, by: {tok: [read keys]} } or null
+  var TOKEN_RE = /\b(Encounter|Intrigue)s?\s+((?:IV|V|I{1,3})\b(?:\s*(?:,|and|or|&)\s*(?:IV|V|I{1,3})\b)*)/g;
+  function tokensIn(text) {
+    var out = [];
+    String(text || "").replace(TOKEN_RE, function (all, kind, nums) {
+      nums.replace(/IV|V|I{1,3}/g, function (n) { out.push((kind === "Encounter" ? "enc-" : "int-") + n); });
+    });
+    return out;
+  }
+  function linksOf(entry) {
+    var out = [];
+    var scan = function (blocks) { (blocks || []).forEach(function (b) {
+      String(b.de || "").replace(/\[\[(?!q:)([^\]]+)\]\]/g, function (all, code) { out.push("sl-" + code.toLowerCase()); });
+    }); };
+    scan(entry.blocks);
+    (entry.parts || []).forEach(function (p) { scan(p.blocks); });
+    return out;
+  }
+  function findReveals() {
+    reveals = {};
+    quests.forEach(function (q) {
+      var p = q.id.toLowerCase() + "-";
+      var setup = entries.get(p + "setup");
+      var kit = setup && (setup.blocks || []).filter(function (b) { return b.type === "kit" && b.kit; })[0];
+      if (!kit) { reveals[q.id] = null; return; }
+      var r = { start: {}, by: {} };
+      (kit.kit.tokens || []).forEach(function (t) { tokensIn(t.en).forEach(function (k) { r.start[k] = true; }); });
+      // the quest's own encounters and intrigues, and the Secret Log reached from any of its entries
+      var sources = [], seen = {};
+      entries.forEach(function (e, key) {
+        if (key.indexOf(p) !== 0) return;
+        if (/-(enc|int)-/.test(key)) sources.push(key);
+        linksOf(e).forEach(function (l) { if (!seen[l]) { seen[l] = true; } });
+      });
+      var todo = Object.keys(seen);
+      while (todo.length) {
+        var l = todo.pop(), e = entries.get(l);
+        if (!e) continue;
+        sources.push(l);
+        linksOf(e).forEach(function (m) { if (!seen[m]) { seen[m] = true; todo.push(m); } });
+      }
+      var note = function (blocks, readKey, own) {
+        (blocks || []).forEach(function (b) {
+          tokensIn(b.en).forEach(function (k) {
+            if ((p + k).toLowerCase() === own) return;
+            (r.by[k] = r.by[k] || []).push(readKey);
+          });
+        });
+      };
+      sources.forEach(function (key) {
+        var e = entries.get(key);
+        note(e.blocks, key, key);
+        (e.parts || []).forEach(function (part, i) { note(part.blocks, key + "#" + (part.id || i + 1), key); });
+      });
+      reveals[q.id] = r;
+    });
+  }
+  /* shown on the quest screen: the setup's tokens, and those a read text named */
+  function known(q, tok) {
+    var r = reveals[q.id];
+    if (!entries.has((q.id + "-" + tok).toLowerCase())) return false;
+    if (!r) return true;
+    if (r.start[tok]) return true;
+    var read = load("read", {});
+    if (read[(q.id + "-" + tok).toLowerCase()]) return true;   // opened before, e.g. through the fallback
+    return (r.by[tok] || []).some(function (key) { return read[key]; });
   }
 
   function load(key, fallback) {
@@ -535,10 +610,29 @@
       navButton(entryButton("Aufbau", p + "setup"), "Spielfeld, Material, Regeln"),
       navButton(entryButton("Questende", p + "end"), "Bedingungen")
     ]));
-    view.append(heading("2 · Begegnungen"), el("div", { className: "grid enc" },
-      ENCOUNTERS.map(function (n) { return entryButton(n, p + "enc-" + n); })));
-    view.append(heading("Intrigen"), el("div", { className: "grid three int" },
-      INTRIGUES.map(function (n) { return entryButton(n, p + "int-" + n); })));
+    // only what the setup placed or a read text named; nothing hints at more
+    var tokenGrid = function (title, nums, kind, cls) {
+      var shown = nums.filter(function (n) { return known(q, kind + "-" + n); });
+      view.append(heading(title));
+      if (shown.length) view.append(el("div", { className: "grid " + cls }, shown.map(function (n) { return entryButton(n, p + kind + "-" + n); })));
+      else view.append(el("p", { className: "meta", textContent: "Keine auf dem Spielfeld." }));
+      return nums.filter(function (n) { return shown.indexOf(n) < 0; });
+    };
+    var hiddenEnc = tokenGrid("2 · Begegnungen", ENCOUNTERS, "enc", "enc");
+    var hiddenInt = tokenGrid("Intrigen", INTRIGUES, "int", "three int");
+    // a way out if the app missed a trigger: every other number, existing or not
+    if (reveals[q.id]) {
+      var other = el("details", { className: "other" }, [el("summary", { textContent: "Begegnung oder Intrige nicht aufgeführt?" })]);
+      other.append(el("p", { className: "meta", textContent: "Nur öffnen, wenn das Spiel sie gerade auslöst. Die Liste zeigt jede Nummer, auch solche, die es in dieser Quest nicht gibt." }));
+      var pick = function (word, kind, n) {
+        return button(word + " " + n, function () {
+          ask(word + " " + n + " öffnen? Nur, wenn das Spiel sie jetzt auslöst.", "Öffnen", function () { open(p + kind + "-" + n); });
+        });
+      };
+      other.append(row(hiddenEnc.map(function (n) { return pick("Begegnung", "enc", n); })
+        .concat(hiddenInt.map(function (n) { return pick("Intrige", "int", n); }))));
+      view.append(other);
+    }
     view.append(heading("Code aus dem Text"), codeForm());
     view.append(heading("3 · Abschluss"), el("div", { className: "nav" }, [
       navButton(entryButton("Quest beendet: Ende", p + "ending"), "Erst lesen, wenn die Quest vorbei ist")]));
@@ -723,6 +817,10 @@
       var box = el("div", { className: "part" });
       var label = part.label || "Ergebnis " + (i + 1);
       box.append(button(label + " anzeigen", function () {
+        // an opened result counts as read: it may name a new encounter
+        var seen = load("read", {});
+        seen[entry.id.toLowerCase() + "#" + (part.id || i + 1)] = true;
+        save("read", seen);
         box.textContent = "";
         box.append(heading(label));
         renderBlocks(box, part.blocks, entry.id.toLowerCase() + "#" + (part.id || i + 1));

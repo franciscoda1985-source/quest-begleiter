@@ -95,12 +95,11 @@ QuestData.add({
    "blocks": [
     {
      "type": "kit",
-     "de": "Tiles: 3B, 7A. Marker: Begegnung I (auf 3B), Begegnung II (auf 7A), 2 Fässer. Helden starten auf (Eingang).",
-     "en": "Tiles: 3B, 7A. Tokens: Encounter I (on 3B), Encounter II (on 7A), 2 barrels. Heroes start on (Entrance).",
+     "de": "Tiles: 3B, 7A. Marker: Begegnung I (auf 3B), 2 Fässer. Helden starten auf (Eingang).",
+     "en": "Tiles: 3B, 7A. Tokens: Encounter I (on 3B), 2 barrels. Heroes start on (Entrance).",
      "kit": {
       "tiles": [{"code": "3B", "de": "Teichufer", "en": "Pond shore"}, {"code": "7A", "de": "", "en": ""}],
       "tokens": [{"n": 1, "de": "Marker Begegnung I", "en": "Encounter I token", "on": "3B"},
-                 {"n": 1, "de": "Marker Begegnung II", "en": "Encounter II token", "on": "7A"},
                  {"n": 2, "de": "Fass", "en": "Barrel", "on": "3B"}],
       "heroes": [{"de": "Helden starten auf (Eingang)", "en": "Heroes start on (Entrance)", "on": "3B"}]
      }
@@ -169,8 +168,8 @@ QuestData.add({
      "blocks": [
       {
        "type": "result",
-       "de": "Die Ente schnattert empört. Jeder Held erleidet 1 Schaden.",
-       "en": "The duck quacks indignantly. Each hero takes 1 damage."
+       "de": "Die Ente schnattert empört. Jeder Held erleidet 1 Schaden. Legt den Marker für Begegnung II auf 7A.",
+       "en": "The duck quacks indignantly. Each hero takes 1 damage. Place the Encounter II token on 7A."
       }
      ]
     }
@@ -248,8 +247,8 @@ QuestData.add({
    "blocks": [
     {
      "type": "lore",
-     "de": "Hinter der Ente liegt ein Schlüssel.",
-     "en": "Behind the duck lies a key."
+     "de": "Hinter der Ente liegt ein Schlüssel. Legt den Marker für Intrige I neben die Treppe.",
+     "en": "Behind the duck lies a key. Place the Intrigue I token next to the stairs."
     }
    ]
   },
