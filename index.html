@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14171c">
+<title>Quest-Begleiter</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <button id="back" type="button">‹ Zurück</button>
+  <a href="#">Start</a>
+  <a href="#campaign">Kampagne</a>
+  <a href="#data">Daten</a>
+</header>
+<div id="errors"></div>
+<main id="view"></main>
+
+<script src="store.js"></script>
+<script src="app.js"></script>
+<!-- only the invented test quest ships with the app; book content is imported on the device -->
+<script src="data/test.js"></script>
+<script>QuestApp.start();</script>
+</body>
+</html>
