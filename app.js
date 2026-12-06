@@ -107,6 +107,11 @@
   }
   function heading(text) { return el("h2", { textContent: text }); }
   function row(kids, cls) { return el("div", { className: "row" + (cls ? " " + cls : "") }, kids); }
+  function card(kids, cls) { return el("section", { className: "card" + (cls ? " " + cls : "") }, kids); }
+  function setTitle(text) { var t = document.getElementById("title"); if (t) t.textContent = text; }
+  /* what an entry is, in a word; shown above its title */
+  var KIND_LABELS = { intro: "Einleitung", setup: "Aufbau", rules: "Questende", encounter: "Begegnung",
+    intrigue: "Intrige", ending: "Abschluss", secret: "Geheimes Logbuch", event: "Ereignis", story: "Kapitel" };
 
   function dialog(text, buttons) {
     var d = el("dialog");
@@ -155,14 +160,36 @@
   }
 
   function codeForm() {
-    var input = el("input", { type: "text", placeholder: "z. B. A01 oder E02-2", ariaLabel: "Code" });
-    var form = el("form", { className: "row" }, [input, el("button", { type: "submit", textContent: "Öffnen" })]);
+    var input = el("input", { type: "text", placeholder: "A01 oder E02-2", ariaLabel: "Code",
+      autocomplete: "off", autocapitalize: "characters", spellcheck: false, enterKeyHint: "go" });
+    var form = el("form", { className: "code" }, [input, el("button", { type: "submit", textContent: "Öffnen", className: "primary" })]);
     form.onsubmit = function (ev) {
       ev.preventDefault();
-      var code = input.value.replace(/\s+/g, "");
+      var code = input.value.replace(/\s+/g, "").toUpperCase();
       if (code) open("sl-" + code);
     };
     return form;
+  }
+
+  /* Secret Log and event codes, by themselves: the screen the table needs most
+     often. Recently opened codes come back with one tap. */
+  function codeScreen(view) {
+    setTitle("Code");
+    view.append(el("h1", { textContent: "Code nachschlagen" }),
+      el("p", { className: "meta", textContent: "Geheimes Logbuch oder Ereigniskarte: den Code eingeben, den Buch oder Karte nennen." }),
+      codeForm());
+    var recent = load("recent", []).filter(function (id) { return entries.has(id.toLowerCase()); });
+    if (recent.length) {
+      view.append(heading("Zuletzt geöffnet"), row(recent.map(function (id) {
+        return entryButton(id.replace(/^sl-/i, ""), id);
+      })));
+    }
+  }
+  function remember(entry) {
+    if (!/^sl-/i.test(entry.id)) return;
+    var list = load("recent", []).filter(function (id) { return id !== entry.id; });
+    list.unshift(entry.id);
+    save("recent", list.slice(0, 12));
   }
 
   /* ---- Campaign path ----------------------------------------------------
@@ -269,40 +296,42 @@
   function pathCard(view) {
     var s = pathState();
     if (!s.steps.length) {
-      view.append(heading("Kampagne"), el("p", { className: "meta", textContent: "Der Weg führt Schritt für Schritt durch das Buch." }),
-        row([button("Kampagne beginnen", function () {
-          go(s, { to: path.start, events: 0 });
-        }, "on")]));
+      view.append(card([el("div", { className: "kicker", textContent: "Kampagne" }),
+        el("h1", { textContent: "Noch nicht begonnen" }),
+        el("p", { className: "meta", textContent: "Der Weg führt Schritt für Schritt durch das Buch: was als Nächstes zu lesen oder zu spielen ist, und welche Wege das Buch anbietet." }),
+        button("Kampagne beginnen", function () { go(s, { to: path.start, events: 0 }); }, "primary wide")], "now"));
       return;
     }
     if (foreign(s)) {
       // never offer undo here: it would delete steps that belong to the other content
-      view.append(heading("Kampagne"),
+      view.append(card([el("div", { className: "kicker", textContent: "Kampagne" }),
         el("p", { textContent: "Der gespeicherte Weg gehört zu anderen Inhalten als den geladenen (zum Beispiel zum Test-Weg oder zu einer entfernten Inhaltsdatei). Nichts wurde verändert." }),
         el("p", { className: "meta", textContent: "Die passende Inhaltsdatei wieder importieren, dann geht es dort weiter. Oder den Spielstand sichern und hier neu beginnen." }),
-        row([button("Spielstand exportieren", exportSave), button("Hier neu beginnen", function () {
+        el("div", { className: "stack" }, [button("Spielstand exportieren", exportSave, "wide"), button("Hier neu beginnen", function () {
           ask("Den gespeicherten Weg löschen und neu beginnen? Vorher exportieren, falls er noch gebraucht wird.", "Löschen", function () {
             savePath({ steps: [], done: false }); render();
           });
-        }, "small")]));
+        }, "link")])], "now"));
       return;
     }
     var step = current(s), n = pnode(step.node);
     if (!n) {
-      view.append(heading("Kampagne"),
+      view.append(card([el("div", { className: "kicker", textContent: "Kampagne" }),
         el("p", { textContent: "Der aktuelle Schritt fehlt in den geladenen Inhalten (vielleicht wurde die Inhaltsdatei ersetzt)." }),
         el("p", { className: "meta", textContent: "Unter Kampagne → Weg lässt sich die Position von Hand setzen; die bisherigen Schritte bleiben." }),
-        row([button("Position setzen", function () { location.hash = "campaign"; }, "on"), button("Spielstand exportieren", exportSave)]),
-        row([button("Letzten Schritt zurücknehmen", undoStep, "small")]));
+        el("div", { className: "stack" }, [button("Position setzen", function () { location.hash = "campaign"; }, "primary wide"),
+          button("Spielstand exportieren", exportSave, "wide")]),
+        row([button("Letzten Schritt zurücknehmen", undoStep, "link")])], "now"));
       return;
     }
-    var box = el("section", { className: "path" });
+    var box = card([], "now");
     view.append(box);
-    box.append(el("p", { className: "meta", textContent: "Jetzt" + (pageNote(step.node) ? " · " + pageNote(step.node) : "") }),
+    var kindWord = { quest: "Quest", read: "Lesen", pool: "Ereigniskarte", end: "Ende" }[n.kind] || "";
+    box.append(el("div", { className: "kicker", textContent: ["Jetzt", kindWord, pageNote(step.node)].filter(Boolean).join(" · ") }),
       el("h1", { textContent: nodeTitle(step.node) }));
 
     if (step.events && !s.done) {
-      var ticks = el("div", { className: "row ticks" });
+      var ticks = el("div", { className: "ticks" });
       for (var i = 1; i <= step.events; i++) {
         (function (i) {
           ticks.append(button("Ereignis " + i, function () {
@@ -311,8 +340,8 @@
           }, step.ticks >= i ? "on" : ""));
         })(i);
       }
-      box.append(heading("Unterwegs"), el("p", { className: "meta",
-        textContent: "Je Ereignis eine Ereigniskarte ziehen und die Zeit um 1 vorstellen. Antippen, wenn erledigt." }), ticks);
+      box.append(heading("Unterwegs · " + step.ticks + " von " + step.events), el("p", { className: "meta",
+        textContent: "Je Ereignis: eine Ereigniskarte ziehen, die Zeit um 1 vorstellen, dann antippen." }), ticks);
     }
     if (step.revisit) {
       var rv = n.revisit;
@@ -342,19 +371,43 @@
           })]));
         });
       }
-      var main = [];
+      // one main action at a time: open what is to be played or read, then move on
+      var main = [], opened = true;
       if (n.kind === "quest" && replay) {
         var q = quests.find(function (x) { return x.id === n.quest; });
-        main.push(q ? questButton(q, "Quest öffnen") : button("Quest öffnen", function () { tell("Kein Eintrag."); }));
+        var qb = q ? questButton(q, "Quest öffnen") : button("Quest öffnen", function () { tell("Kein Eintrag."); });
+        qb.className += " primary wide";
+        main.push(qb);
+        opened = false;
       }
-      if ((n.kind === "read" || n.kind === "pool") && n.entry) main.push(entryButton(n.kind === "pool" ? "Ablauf lesen" : "Lesen", n.entry));
+      if ((n.kind === "read" || n.kind === "pool") && n.entry) {
+        opened = !!load("read", {})[n.entry.toLowerCase()];
+        var rb = entryButton(n.kind === "pool" ? "Ablauf lesen" : "Lesen", n.entry);
+        rb.className += " wide" + (opened ? "" : " primary");
+        main.push(rb);
+      }
       var doneLabel = n.kind === "quest" && replay ? "Quest beendet" : n.kind === "pool" ? "Karte gezogen" : "Weiter";
-      main.push(button(doneLabel, function () { s.done = true; savePath(s); render(); }, "on"));
-      box.append(row(main));
+      main.push(button(doneLabel, function () { s.done = true; savePath(s); render(); }, "wide" + (opened ? " primary" : "")));
+      box.append(el("div", { className: "stack" }, main));
     } else {
       choices(box, s, step, n);
     }
-    box.append(row([button("Letzten Schritt zurücknehmen", undoStep, "small")]));
+    box.append(row([button("Letzten Schritt zurücknehmen", undoStep, "link")]));
+  }
+
+  /* the campaign sheet at a glance, under the path card */
+  function statusStrip(view) {
+    var c = campaign();
+    var strip = el("div", { className: "strip" }, [
+      el("span", {}, ["Tag ", el("b", { textContent: c.day + " / " + LAST_DAY })]),
+      el("span", {}, ["Stufe ", el("b", { textContent: String(c.level) })])
+    ]);
+    c.fate.slice().sort().forEach(function (token) {
+      var parts = token.split(":");
+      strip.append(el("span", { className: "chip c-" + (parts[1] ? parts[1].replace("ü", "ue") : "none"), textContent: parts[0] }));
+    });
+    strip.append(el("a", { href: "#campaign", textContent: "Bogen ›" }));
+    view.append(strip);
   }
 
   function choices(box, s, step, n) {
@@ -422,9 +475,11 @@
   }
 
   function home(view) {
-    if (path) pathCard(view);
-    view.append(heading("Geheimes Logbuch / Ereignis"), codeForm());
-    var all = el("details", { className: "contents" }, [el("summary", { textContent: "Alle Inhalte (Buchreihenfolge)" })]);
+    setTitle("Quest-Begleiter");
+    if (path) { pathCard(view); statusStrip(view); }
+    else view.append(el("h1", { textContent: "Quests" }));
+    // without a path the contents are the way in; with one they are a fallback
+    var all = el("details", { className: "contents", open: !path }, [el("summary", { textContent: "Alle Inhalte in Buchreihenfolge" })]);
     view.append(all);
     contents(all);
   }
@@ -437,44 +492,57 @@
     var inAct = function (act) { return function (x) { return x.act === act; }; };
     acts.forEach(function (act) {
       view.append(heading(act));
-      var story = chapters.filter(inAct(act)).map(function (c) { return entryButton(c.label, c.id); });
-      if (story.length) view.append(row(story, "story"));
-      var list = quests.filter(inAct(act)).map(function (q) { return questButton(q); });
-      if (list.length) view.append(row(list));
+      // book order inside the act, chapters and quests together
+      var items = chapters.filter(inAct(act)).map(function (c) { return { o: c.order, b: navButton(entryButton(c.label, c.id), "Kapitel") }; })
+        .concat(quests.filter(inAct(act)).map(function (q) { return { o: q.order, b: navButton(questButton(q), "Quest") }; }))
+        .sort(function (a, b) { return (a.o || 9999) - (b.o || 9999); });
+      view.append(el("div", { className: "nav" }, items.map(function (x) { return x.b; })));
     });
+  }
+  /* a list button: a small word above its label */
+  function navButton(b, sub) {
+    var label = b.textContent;
+    b.textContent = "";
+    b.append(el("span", { className: "txt" }, [el("span", { className: "sub", textContent: sub }), label]));
+    return b;
   }
 
   function questScreen(view, id) {
     var q = quests.find(function (x) { return x.id === id; });
     if (!q) { view.append(el("p", { textContent: "Unbekannte Quest." })); return; }
     var p = q.id + "-";
-    view.append(el("h1", { textContent: q.label }), el("p", { className: "meta", textContent: q.act }));
+    setTitle(q.label);
+    view.append(el("div", { className: "kicker", textContent: q.act }), el("h1", { textContent: q.label }));
 
     // progress lives on the path: the quest that is the current step can be finished here
+    var finish = null;
     if (path) {
       var s = pathState(), step = current(s), sn = step && !foreign(s) ? pnode(step.node) : null;
       var playingNow = sn && sn.kind === "quest" && sn.quest === q.id && !s.done &&
         (!step.revisit || (sn.revisit && sn.revisit.replay));
       if (playingNow) {
-        view.append(row([button("Quest beendet → Weg", function () {
+        finish = button("Quest beendet → Weg", function () {
           s.done = true; savePath(s); location.hash = "";
-        }, "on")], "marks"));
+        }, "primary wide");
       } else if (playedQuests(s)[q.id]) {
         view.append(el("p", { className: "meta", textContent: "Auf dem Weg schon gespielt." }));
       }
     }
 
-    view.append(row([
-      entryButton("Einleitung", p + "intro"),
-      entryButton("Aufbau & Regeln", p + "setup"),
-      entryButton("Questende (Bedingungen)", p + "end")
+    // the order of play, top to bottom; the same buttons on every quest
+    view.append(heading("1 · Vorbereiten"), el("div", { className: "nav" }, [
+      navButton(entryButton("Einleitung", p + "intro"), "Vorlesen"),
+      navButton(entryButton("Aufbau", p + "setup"), "Spielfeld, Material, Regeln"),
+      navButton(entryButton("Questende", p + "end"), "Bedingungen")
     ]));
-    view.append(heading("Begegnung"), row(
-      ENCOUNTERS.map(function (n) { return entryButton(n, p + "enc-" + n); }), "tokens"));
-    view.append(heading("Intrige"), row(
-      INTRIGUES.map(function (n) { return entryButton(n, p + "int-" + n); }), "tokens"));
-    view.append(heading("Geheimes Logbuch / Ereignis"), codeForm());
-    view.append(heading("Abschluss"), row([entryButton("Quest beendet: Ende", p + "ending")]));
+    view.append(heading("2 · Begegnungen"), el("div", { className: "grid enc" },
+      ENCOUNTERS.map(function (n) { return entryButton(n, p + "enc-" + n); })));
+    view.append(heading("Intrigen"), el("div", { className: "grid three int" },
+      INTRIGUES.map(function (n) { return entryButton(n, p + "int-" + n); })));
+    view.append(heading("Code aus dem Text"), codeForm());
+    view.append(heading("3 · Abschluss"), el("div", { className: "nav" }, [
+      navButton(entryButton("Quest beendet: Ende", p + "ending"), "Erst lesen, wenn die Quest vorbei ist")]));
+    if (finish) view.append(finish);
   }
 
   /* [[A01]] inside a text becomes a button to that Secret Log code,
@@ -497,23 +565,80 @@
     return !block.hero || party.indexOf(block.hero) >= 0;
   }
 
-  var BLOCK_LABELS = { condition: "Bedingung", result: "Ergebnis", hint: "Hinweis" };
+  /* one word per kind of text, in the colour of its kind (style.css) */
+  var BLOCK_LABELS = { setup: "Aufbau", rules: "Regel", condition: "Bedingung", result: "Ergebnis",
+    twist: "Wendung", hint: "Hinweis" };
 
-  function renderBlocks(container, blocks) {
-    (blocks || []).filter(inParty).forEach(function (b) {
+  function renderBlocks(container, blocks, owner) {
+    (blocks || []).filter(inParty).forEach(function (b, i) {
+      if (b.type === "kit") { container.append(kitBlock(b, (owner || "") + "#" + i)); return; }
       var type = b.type || "lore";
-      var node = el("div", { className: "block " + type });
-      var who = b.hero || b.speaker || BLOCK_LABELS[type];
-      if (who) node.append(el("span", { className: "who", textContent: who }));
-      addText(node, textOf(b));
       /* "flag": our note on a doubtful printed rule; the text stays as printed */
-      if (typeof b.flag === "string" && b.flag) {
-        node.classList.add("flagged");
+      var flag = typeof b.flag === "string" && b.flag;
+      var node = el("div", { className: "block " + type + (flag ? " flagged" : "") });
+      var who = b.hero || b.speaker || BLOCK_LABELS[type];
+      if (who) node.append(el("span", { className: "tag", textContent: who }));
+      addText(node, textOf(b));
+      if (flag) {
         node.append(el("span", { className: "flag-mark", textContent: " *" }));
         node.append(el("span", { className: "flag", textContent: "* " + b.flag }));
       }
       container.append(node);
     });
+  }
+
+  /* Setup checklist read off the book's field layout picture: tiles by code,
+     then tokens, figures and marks with the tile they sit on. Ticks last for
+     this setup only (cleared with one tap) and are not part of the save. */
+  var KIT_GROUPS = [["tokens", "Marker"], ["hostiles", "Figuren"], ["heroes", "Helden"], ["spaces", "Felder"], ["other", "Sonstiges"]];
+  function kitBlock(b, slot) {
+    var kit = b.kit || {};
+    var ticks = load("kit", {});
+    var mine = ticks[slot] || {};
+    var box = el("div", { className: "kit" });
+    var total = 0, got = 0;
+    var line = function (key, kids, cls) {
+      total++; if (mine[key]) got++;
+      var cb = el("input", { type: "checkbox", checked: !!mine[key] });
+      var lab = el("label", { className: (cls || "") + (mine[key] ? " got" : "") }, [cb].concat(kids));
+      cb.onchange = function () {
+        var all = load("kit", {}); all[slot] = all[slot] || {};
+        if (cb.checked) all[slot][key] = true; else delete all[slot][key];
+        save("kit", all);
+        lab.className = (cls || "") + (cb.checked ? " got" : "");
+        count.textContent = Object.keys(all[slot]).length + " / " + total;
+      };
+      return lab;
+    };
+    var name = function (x) { return (showEnglish ? x.en : x.de) || x.en || x.de || ""; };
+    var head = el("div", { className: "kit-head" });
+    var count = el("span", { className: "count" });
+    head.append(el("span", { className: "tag", textContent: "Material & Aufbau" }), count);
+    box.append(head);
+    var tiles = Array.isArray(kit.tiles) ? kit.tiles : [];
+    if (tiles.length) {
+      box.append(el("h3", { textContent: "Tiles (" + tiles.length + ")" }));
+      box.append(el("div", { className: "tiles" }, tiles.map(function (t, i) {
+        var kids = [el("span", {}, [el("span", { className: "code", textContent: String(t.code || "?") })].concat(
+          name(t) ? [" ", el("span", { className: "on-tile", textContent: name(t) })] : []))];
+        return line("t" + i, kids);
+      })));
+    }
+    KIT_GROUPS.forEach(function (g) {
+      var list = Array.isArray(kit[g[0]]) ? kit[g[0]] : [];
+      if (!list.length) return;
+      box.append(el("h3", { textContent: g[1] }));
+      list.forEach(function (x, i) {
+        var text = (x.n > 1 ? x.n + "× " : "") + name(x);
+        box.append(line(g[0] + i, [el("span", {}, [text].concat(x.on ? [" ", el("span", { className: "on-tile", textContent: "auf " + x.on })] : []))]));
+      });
+    });
+    count.textContent = got + " / " + total;
+    var tickedNow = Object.keys(mine).length;
+    if (tickedNow) box.append(button("Haken zurücksetzen", function () {
+      var all = load("kit", {}); delete all[slot]; save("kit", all); render();
+    }, "link"));
+    return box;
   }
 
   function plain(blocks) {
@@ -572,25 +697,27 @@
 
   function entryScreen(view, id) {
     var entry = entries.get(id.toLowerCase());
-    if (!entry) { view.append(el("p", { textContent: "Kein Eintrag." })); return; }
+    if (!entry) { setTitle("Kein Eintrag"); view.append(el("p", { textContent: "Kein Eintrag." })); return; }
     // A reload or a typed address must not reveal a secret by itself.
     if (SECRET_KINDS[entry.kind] && revealed !== entry.id) {
-      view.append(el("p", { textContent: "Verdeckter Eintrag." }), button("Aufdecken", function () {
+      setTitle("Verdeckt");
+      view.append(card([el("p", { textContent: "Verdeckter Eintrag." }), button("Aufdecken", function () {
         revealed = entry.id; render();
-      }));
+      }, "primary wide")]));
       return;
     }
     var read = load("read", {});
     read[entry.id.toLowerCase()] = true;
     save("read", read);
+    remember(entry);
 
-    view.append(el("h1", { textContent: entry.title || entry.id }));
-    view.append(row([
-      el("span", { className: "meta", textContent: "Buch S. " + entry.page }),
-      button(showEnglish ? "Deutsch" : "English original", function () { showEnglish = !showEnglish; render(); })
-    ]));
-    renderBlocks(view, entry.blocks);
-    view.append(copyRow(function () { return entry.blocks; }), audioSlot(entry.id.toLowerCase()));
+    var kind = KIND_LABELS[entry.kind] || "Eintrag";
+    setTitle(kind);
+    view.append(el("div", { className: "entry-head" }, [
+      el("div", { className: "kicker", textContent: kind + (entry.page ? " · S. " + entry.page : "") }),
+      button(showEnglish ? "Deutsch" : "EN", function () { showEnglish = !showEnglish; render(); }, "lang")
+    ]), el("h1", { textContent: entry.title || entry.id }));
+    renderBlocks(view, entry.blocks, entry.id.toLowerCase());
 
     (entry.parts || []).forEach(function (part, i) {
       var box = el("div", { className: "part" });
@@ -598,12 +725,25 @@
       box.append(button(label + " anzeigen", function () {
         box.textContent = "";
         box.append(heading(label));
-        renderBlocks(box, part.blocks);
+        renderBlocks(box, part.blocks, entry.id.toLowerCase() + "#" + (part.id || i + 1));
         box.append(copyRow(function () { return part.blocks; }),
           audioSlot(entry.id.toLowerCase() + "#" + (part.id || i + 1)));
-      }));
+      }, "wide"));
       view.append(box);
     });
+
+    // the way on: the next preparation step, or back to the quest
+    var m = entry.id.match(/^(.+)-(intro|setup|end|enc-[IV]+|int-[IV]+|ending)$/i);
+    var q = m && quests.find(function (x) { return x.id.toLowerCase() === m[1].toLowerCase(); });
+    if (q) {
+      var nextOf = { intro: ["setup", "Weiter: Aufbau"], setup: ["end", "Weiter: Questende"] }[m[2].toLowerCase()];
+      var way = el("div", { className: "stack" });
+      if (nextOf) { var nb = entryButton(nextOf[1], q.id + "-" + nextOf[0]); nb.className += " primary wide"; way.append(nb); }
+      way.append(button("‹ " + q.label, function () { openQuest(q.id); }, "wide"));
+      view.append(way);
+    }
+
+    view.append(el("div", { className: "tools" }, [copyRow(function () { return entry.blocks; }), audioSlot(entry.id.toLowerCase())]));
   }
 
   function field(label, control) {
@@ -615,17 +755,20 @@
     node.onchange = function () { onpick(node.value); };
     return node;
   }
-  function numberInput(value, max, onpick) {
-    var node = el("input", { type: "number", min: 1, max: max, value: value, inputMode: "numeric" });
-    node.onchange = function () {
-      var n = Math.min(max, Math.max(1, Math.round(Number(node.value)) || 1));
-      node.value = n;
-      onpick(n);
+  /* − n + : one tap per day or level, no keyboard at the table */
+  function stepper(value, max, onpick) {
+    var out = el("output", { textContent: String(value) });
+    var step = function (d) {
+      return function () {
+        value = Math.min(max, Math.max(1, value + d));
+        out.textContent = String(value);
+        onpick(value);
+      };
     };
-    return node;
+    return el("span", { className: "stepper" }, [button("−", step(-1)), out, button("+", step(1))]);
   }
   function textArea(value, label, oninput) {
-    var node = el("textarea", { value: value, rows: 3, ariaLabel: label, placeholder: label });
+    var node = el("textarea", { value: value, rows: 2, ariaLabel: label, placeholder: label });
     node.oninput = function () { oninput(node.value); };
     return node;
   }
@@ -723,22 +866,27 @@
     var pathField = el("input", { type: "text", value: c.path });
     pathField.oninput = function () { set("path")(pathField.value); };
 
-    view.append(el("h1", { textContent: "Kampagne" }));
+    setTitle("Kampagnenbogen");
+    view.append(el("h1", { textContent: "Kampagnenbogen" }));
+    var sheet = card([]);
+    view.append(sheet);
     // without a path (old data) the sheet keeps its hand-entered fields
     if (!path) {
-      view.append(
+      sheet.append(
         field("Akt", select([["", "–"]].concat(ARCS.map(function (a) { return [a, "Akt " + a]; })), c.arc, set("arc"))),
         field("Weg", pathField),
         field("Aktuelle Quest", select([["", "–"]].concat(quests.map(function (q) {
           return [q.id, q.act + ", " + q.label];
         })), c.current, set("current"))));
     }
-    view.append(
-      field("Mondtag (1–" + LAST_DAY + ")", numberInput(c.day, LAST_DAY, set("day"))),
-      field("Heldenstufe", numberInput(c.level, 99, set("level"))));
+    sheet.append(
+      field("Mondtag (von " + LAST_DAY + ")", stepper(c.day, LAST_DAY, set("day"))),
+      field("Heldenstufe", stepper(c.level, 99, set("level"))));
 
     view.append(heading("Schicksalsmarker der Gruppe"));
-    fateSheet(view, c);
+    var fate = card([]);
+    view.append(fate);
+    fateSheet(fate, c);
 
     view.append(heading("Helden in der Gruppe"),
       el("p", { className: "meta", textContent: "Textzeilen anderer Helden werden ausgeblendet." }));
@@ -896,7 +1044,14 @@
   }
 
   function dataScreen(view) {
-    view.append(el("h1", { textContent: "Daten" }), heading("Inhalte"));
+    setTitle("Daten");
+    view.append(el("h1", { textContent: "Daten" }));
+    var legend = [heading("Farben im Text"), el("div", { className: "legend" }, [
+      ["Erzählung", "--c-story"], ["Aufbau", "--c-setup"], ["Regel", "--c-rules"], ["Bedingung", "--c-cond"],
+      ["Ergebnis", "--c-result"], ["Wendung", "--c-twist"], ["Heldenzeile", "--c-hero"], ["Hinweis", "--c-hint"],
+      ["* Unsere Anmerkung", "--c-flag"]
+    ].map(function (x) { return el("span", { textContent: x[0], style: "border-color:var(" + x[1] + ")" }); }))];
+    view.append(heading("Inhalte"));
     view.append(el("p", { className: "meta", textContent: packs.length ?
       "Die Test-Quest ist ausgeblendet, solange Inhalte importiert sind." : "Nur die Test-Quest. Noch nichts importiert." }));
     packs.forEach(function (pack) {
@@ -926,6 +1081,7 @@
     var audio = el("p", { className: "meta" });
     var storage = el("p", { className: "meta" });
     view.append(heading("Speicher"), audio, storage);
+    legend.forEach(function (n) { view.append(n); });
     Store.keys("audio").then(function (keys) {
       audio.textContent = keys.length + " MP3s angehängt. Sie sind nicht im Spielstand enthalten: Originale aufbewahren.";
     }, function () { audio.textContent = "Speicher ist hier nicht verfügbar."; });
@@ -947,9 +1103,16 @@
     var arg = decodeURIComponent(m[2]);
     if (m[1] === "q") questScreen(view, arg);
     else if (m[1] === "e") entryScreen(view, arg);
+    else if (m[1] === "code") codeScreen(view);
     else if (m[1] === "campaign") campaignScreen(view);
     else if (m[1] === "data") dataScreen(view);
     else home(view);
+    var back = document.getElementById("back");
+    if (back) back.style.visibility = m[1] ? "visible" : "hidden";
+    // the tab of the screen in front; quests and entries belong to "Jetzt"
+    var tab = { code: "code", campaign: "campaign", data: "data" }[m[1]] || "";
+    var links = document.querySelectorAll ? document.querySelectorAll("#tabs a") : [];
+    Array.prototype.forEach.call(links, function (a) { a.className = a.getAttribute("data-tab") === tab ? "on" : ""; });
     window.scrollTo(0, 0);
   }
 

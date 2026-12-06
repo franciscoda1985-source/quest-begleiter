@@ -94,6 +94,18 @@ QuestData.add({
    "title": "Aufbau & Regeln",
    "blocks": [
     {
+     "type": "kit",
+     "de": "Tiles: 3B, 7A. Marker: Begegnung I (auf 3B), Begegnung II (auf 7A), 2 Fässer. Helden starten auf (Eingang).",
+     "en": "Tiles: 3B, 7A. Tokens: Encounter I (on 3B), Encounter II (on 7A), 2 barrels. Heroes start on (Entrance).",
+     "kit": {
+      "tiles": [{"code": "3B", "de": "Teichufer", "en": "Pond shore"}, {"code": "7A", "de": "", "en": ""}],
+      "tokens": [{"n": 1, "de": "Marker Begegnung I", "en": "Encounter I token", "on": "3B"},
+                 {"n": 1, "de": "Marker Begegnung II", "en": "Encounter II token", "on": "7A"},
+                 {"n": 2, "de": "Fass", "en": "Barrel", "on": "3B"}],
+      "heroes": [{"de": "Helden starten auf (Eingang)", "en": "Heroes start on (Entrance)", "on": "3B"}]
+     }
+    },
+    {
      "type": "setup",
      "de": "Platziert 2 Fässer neben dem Eingang.\nPlatziert die Begegnungsmarker I und II.",
      "en": "Place 2 barrels next to the entrance.\nPlace encounter tokens I and II."

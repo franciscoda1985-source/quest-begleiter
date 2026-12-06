@@ -2,8 +2,8 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#14171c">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121418">
 <title>Quest-Begleiter</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -12,13 +12,17 @@
 </head>
 <body>
 <header>
-  <button id="back" type="button">‹ Zurück</button>
-  <a href="#">Start</a>
-  <a href="#campaign">Kampagne</a>
-  <a href="#data">Daten</a>
+  <button id="back" type="button" aria-label="Zurück">‹</button>
+  <span id="title">Quest-Begleiter</span>
 </header>
 <div id="errors"></div>
 <main id="view"></main>
+<nav id="tabs">
+  <a href="#" data-tab=""><b>◉</b>Jetzt</a>
+  <a href="#code" data-tab="code"><b>#</b>Code</a>
+  <a href="#campaign" data-tab="campaign"><b>⚑</b>Kampagne</a>
+  <a href="#data" data-tab="data"><b>≡</b>Daten</a>
+</nav>
 
 <script src="store.js"></script>
 <script src="app.js"></script>
