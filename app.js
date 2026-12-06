@@ -506,6 +506,12 @@
       var who = b.hero || b.speaker || BLOCK_LABELS[type];
       if (who) node.append(el("span", { className: "who", textContent: who }));
       addText(node, textOf(b));
+      /* "flag": our note on a doubtful printed rule; the text stays as printed */
+      if (typeof b.flag === "string" && b.flag) {
+        node.classList.add("flagged");
+        node.append(el("span", { className: "flag-mark", textContent: " *" }));
+        node.append(el("span", { className: "flag", textContent: "* " + b.flag }));
+      }
       container.append(node);
     });
   }
@@ -514,7 +520,7 @@
     return (blocks || []).filter(inParty).map(function (b) {
       return textOf(b).replace(new RegExp(REF.source, "g"), function (all, ref) {
         return ref.replace(/^q:[^|]+\|/, "");
-      });
+      }) + (typeof b.flag === "string" && b.flag ? " *\n* " + b.flag : "");
     }).join("\n\n");
   }
 

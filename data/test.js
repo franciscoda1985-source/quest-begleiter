@@ -101,7 +101,8 @@ QuestData.add({
     {
      "type": "rules",
      "de": "Questregel: Nasse Felder kosten 1 zusätzlichen Bewegungspunkt.",
-     "en": "Quest rule: wet spaces cost 1 additional movement point."
+     "en": "Quest rule: wet spaces cost 1 additional movement point.",
+     "flag": "Test-Markierung: so gedruckt, vermutlich anders gemeint."
     },
     {
      "type": "hint",
