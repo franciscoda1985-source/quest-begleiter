@@ -21,6 +21,19 @@
   var FATE_COLOURS = ["lila", "grün", "rot"];
   var FATE_TOKEN = /^[A-Z](:(lila|grün|rot))?$/;
   var LAST_DAY = 13;
+  /* Moon Dial: one counter of Time Periods. 0 = not set yet (the book sets
+     it to Day 1 at Dawn after the first arc); then Midnight, Dawn, Daylight,
+     Dusk, and the day counts up on reaching Midnight. Room for one day past
+     the deadline. */
+  var PERIODS = ["Mitternacht", "Morgengrauen", "Tageslicht", "Abenddämmerung"];
+  var LAST_TICK = (LAST_DAY + 1) * 4 - 1;
+  function dial(tick) {
+    return tick ? { day: Math.floor(tick / 4) + 1, period: PERIODS[tick % 4] } : null;
+  }
+  function dialText(tick) {
+    var d = dial(tick);
+    return d ? "Tag " + d.day + " · " + d.period : "noch nicht gestellt";
+  }
   var SECRET_KINDS = { secret: true, ending: true, event: true };
   var path = null;    // the campaign path from an imported pack (or the test data)
   var REF = /\[\[([^\]]+)\]\]/;
@@ -154,7 +167,10 @@
     var texts = function (v) { return Array.isArray(v) ? v.filter(function (x) { return typeof x === "string"; }) : []; };
     var items = {};
     HEROES.forEach(function (h) { if (c.items && text(c.items[h])) items[h] = c.items[h]; });
-    return { level: number(c.level, 99), day: number(c.day, LAST_DAY), arc: text(c.arc), path: text(c.path),
+    // older saves kept only a day (1 by default, before the dial was set)
+    var tick = Number.isInteger(c.tick) && c.tick >= 0 && c.tick <= LAST_TICK ? c.tick
+      : Number.isInteger(c.day) && c.day > 1 && c.day <= LAST_DAY ? (c.day - 1) * 4 + 1 : 0;
+    return { level: number(c.level, 99), tick: tick, arc: text(c.arc), path: text(c.path),
       current: text(c.current), done: texts(c.done), notes: text(c.notes), items: items,
       fate: texts(c.fate).filter(function (f) { return FATE_TOKEN.test(f); }) };
   }
@@ -474,7 +490,9 @@
   function statusStrip(view) {
     var c = campaign();
     var strip = el("div", { className: "strip" }, [
-      el("span", {}, ["Tag ", el("b", { textContent: c.day + " / " + LAST_DAY })]),
+      c.tick ? el("span", {}, ["Tag ", el("b", { textContent: dial(c.tick).day + " / " + LAST_DAY }),
+        " · " + dial(c.tick).period])
+        : el("span", {}, ["Mondscheibe ", el("b", { textContent: "–" })]),
       el("span", {}, ["Stufe ", el("b", { textContent: String(c.level) })])
     ]);
     c.fate.slice().sort().forEach(function (token) {
@@ -854,16 +872,18 @@
     return node;
   }
   /* − n + : one tap per day or level, no keyboard at the table */
-  function stepper(value, max, onpick) {
-    var out = el("output", { textContent: String(value) });
+  function stepper(value, max, onpick, min, show) {
+    min = min === undefined ? 1 : min;
+    show = show || String;
+    var out = el("output", { textContent: show(value) });
     var step = function (d) {
       return function () {
-        value = Math.min(max, Math.max(1, value + d));
-        out.textContent = String(value);
+        value = Math.min(max, Math.max(min, value + d));
+        out.textContent = show(value);
         onpick(value);
       };
     };
-    return el("span", { className: "stepper" }, [button("−", step(-1)), out, button("+", step(1))]);
+    return el("span", { className: "stepper" + (show === String ? "" : " wide") }, [button("−", step(-1)), out, button("+", step(1))]);
   }
   function textArea(value, label, oninput) {
     var node = el("textarea", { value: value, rows: 2, ariaLabel: label, placeholder: label });
@@ -978,7 +998,9 @@
         })), c.current, set("current"))));
     }
     sheet.append(
-      field("Mondtag (von " + LAST_DAY + ")", stepper(c.day, LAST_DAY, set("day"))),
+      field("Mondscheibe (" + LAST_DAY + " Tage)", stepper(c.tick, LAST_TICK, set("tick"), 0, dialText)),
+      el("p", { className: "meta", textContent: "Wird gestellt, wenn das Buch es sagt (Tag 1, Morgengrauen). " +
+        "Dann + nach jeder Quest, jedem Ereignis und jeder Rast." }),
       field("Heldenstufe", stepper(c.level, 99, set("level"))));
 
     view.append(heading("Schicksalsmarker der Gruppe"));

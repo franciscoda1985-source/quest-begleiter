@@ -159,6 +159,9 @@ select { max-width:100%; width:100%; }
 .stepper { display:flex; align-items:center; gap:6px; }
 .stepper button { width:48px; padding:0; font-size:1.3em; }
 .stepper output { min-width:44px; text-align:center; font-size:1.2em; font-weight:600; font-variant-numeric:tabular-nums; }
+.field:has(.stepper.wide) { flex-wrap:wrap; }
+.stepper.wide { flex:1 1 100%; }
+.stepper.wide output { flex:1; font-size:1.05em; }
 label.hero { display:flex; align-items:center; gap:10px; padding:10px 0; min-height:44px; }
 label.hero input { width:22px; height:22px; accent-color:var(--accent); }
 ol.history { padding-left:22px; color:var(--dim); font-size:.9em; }
