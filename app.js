@@ -898,13 +898,16 @@
     if (!c.fate.length) held.append(el("span", { className: "meta", textContent: "Keine." }));
     c.fate.slice().sort().forEach(function (token) {
       var parts = token.split(":"), colour = parts[1] || "";
-      var label = parts[0] + (colour ? " " + colour : " (Farbe?)");
-      held.append(button(label, function () {
+      // the token is drawn in its colour, so the button shows the letter only
+      var label = parts[0] + (colour ? " (" + colour + ")" : " (Farbe?)");
+      var b = button(colour ? parts[0] : label, function () {
         ask("Schicksal " + label + " abgeben?", "Abgeben", function () {
           change(function (x) { x.fate = x.fate.filter(function (f) { return f !== token; }); });
           render();
         });
-      }, "token " + (colour ? "c-" + colour.replace("ü", "ue") : "c-none")));
+      }, "token " + (colour ? "c-" + colour.replace("ü", "ue") : "c-none"));
+      b.ariaLabel = "Schicksal " + label;
+      held.append(b);
     });
     var pick = el("div");
     var colours = row(FATE_COLOURS.map(function (colour) {
@@ -1008,21 +1011,19 @@
     view.append(fate);
     fateSheet(fate, c);
 
+    // items and upgrades stay on the heroes' cards and in the box, not here
     view.append(heading("Helden in der Gruppe"),
       el("p", { className: "meta", textContent: "Textzeilen anderer Helden werden ausgeblendet." }));
+    var heroes = card([]);
+    view.append(heroes);
     var party = load("party", HEROES).slice();
     HEROES.forEach(function (hero) {
       var cb = el("input", { type: "checkbox", checked: party.indexOf(hero) >= 0 });
-      var items = textArea(c.items[hero] || "", hero + ": Gegenstände & Upgrades", function (v) {
-        change(function (x) { x.items[hero] = v; });
-      });
-      items.hidden = !cb.checked;
       cb.onchange = function () {
         party = toggle(party, hero, cb.checked);
-        items.hidden = !cb.checked;
         save("party", party);
       };
-      view.append(el("label", { className: "hero" }, [cb, " " + hero]), items);
+      heroes.append(el("label", { className: "hero" }, [cb, " " + hero]));
     });
 
     view.append(heading("Notizen"), textArea(c.notes, "Notizen", set("notes")));
