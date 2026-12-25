@@ -148,6 +148,10 @@ details.other { border-top:1px solid var(--line); margin-top:16px; }
 .tools { border-top:1px solid var(--line); margin-top:24px; padding-top:6px; }
 .row.audio { align-items:center; }
 .row.audio audio { width:100%; }
+.audio-player audio { width:100%; display:block; margin:6px 0; }
+.field.ambience { margin:2px 0 10px; }
+.field.ambience input { flex:1; accent-color:var(--accent); }
+.field.ambience output { min-width:44px; text-align:right; color:var(--dim); font-variant-numeric:tabular-nums; }
 .row .meta { align-self:center; overflow-wrap:anywhere; }
 
 /* forms */

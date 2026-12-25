@@ -843,16 +843,67 @@
       });
     });
   }
+  /* Background ambience comes in the same batches: loops named
+     ambience-<loop>.<ext> (kept under "ambience:<loop>") and ambience.json,
+     {"version": 1, "loops": {<loop>: {period, gain}}, "slots": {<slot>:
+     [{t, loop}]}}: from second t of that voice file the loop plays (null =
+     none). A later file's loops and slots replace the same keys only. */
+  var AMBIENCE_KEY = "ambience.json";
+  function isAmbienceKey(key) { return String(key).indexOf("ambience") === 0; }
+  function cleanAmbience(d) {
+    var out = { loops: {}, slots: {} };
+    if (!d || typeof d !== "object" || d.version !== 1) return null;
+    var num = function (v) { return typeof v === "number" && isFinite(v); };
+    Object.keys(d.loops || {}).forEach(function (k) {
+      var x = d.loops[k];
+      if (x && num(x.period) && x.period > 0) {
+        out.loops[k.toLowerCase()] = { period: x.period, gain: num(x.gain) && x.gain >= 0 ? x.gain : 1 };
+      }
+    });
+    Object.keys(d.slots || {}).forEach(function (k) {
+      var list = Array.isArray(d.slots[k]) ? d.slots[k] : [];
+      out.slots[k.toLowerCase()] = list.filter(function (c) {
+        return c && num(c.t) && c.t >= 0 && (c.loop === null || typeof c.loop === "string");
+      }).map(function (c) {
+        return { t: c.t, loop: c.loop === null ? null : c.loop.toLowerCase() };
+      }).sort(function (a, b) { return a.t - b.t; });
+    });
+    return out;
+  }
+  function mergeAmbience(texts) {
+    return Store.get("audio", AMBIENCE_KEY).then(function (saved) {
+      var meta = saved && saved.data || { loops: {}, slots: {} }, bad = 0;
+      texts.forEach(function (text) {
+        var d;
+        try { d = cleanAmbience(JSON.parse(text)); } catch (e) { d = null; }
+        if (!d) { bad++; return; }
+        Object.keys(d.loops).forEach(function (k) { meta.loops[k] = d.loops[k]; });
+        Object.keys(d.slots).forEach(function (k) { meta.slots[k] = d.slots[k]; });
+      });
+      if (texts.length === bad) return bad;
+      return Store.put("audio", AMBIENCE_KEY, { data: meta }).then(function () { return bad; });
+    });
+  }
+
   /* Loose audio files and zips in one go: each file lands in the slot it is
      named after (replacing what was there); other names are skipped. */
   function importAudio(files, status) {
-    var slots = audioSlots(), jobs = [], unknown = [], failed = 0;
+    var slots = audioSlots(), jobs = [], unknown = [], failed = 0, cueFiles = [];
     // a book's worth of audio is large: ask the browser not to evict it
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
     function add(name, getBlob) {
       var base = name.split(/[\\/]/).pop(), type = audioType(base);
+      if (base.toLowerCase() === AMBIENCE_KEY) {
+        cueFiles.push(function () { return getBlob("application/json").then(function (b) { return b.text(); }); });
+        return;
+      }
       if (!type) return;  // folders, notes and the like in a zip
-      var slot = slots.get(base.replace(/\.[^.]+$/, "").replace("__", "#").toLowerCase());
+      var stem = base.replace(/\.[^.]+$/, ""), loop = /^ambience-(.+)$/i.exec(stem);
+      if (loop) {
+        jobs.push({ slot: "ambience:" + loop[1].toLowerCase(), name: base, loop: true, blob: function () { return getBlob(type); } });
+        return;
+      }
+      var slot = slots.get(stem.replace("__", "#").toLowerCase());
       if (!slot) { unknown.push(base); return; }
       jobs.push({ slot: slot, name: base, blob: function () { return getBlob(type); } });
     }
@@ -862,33 +913,157 @@
           list.forEach(function (z) { add(z.name, z.blob); });
         }, function () { failed++; });
       }
-      if (!audioType(file.name)) { unknown.push(file.name); return null; }
+      if (!audioType(file.name) && file.name.toLowerCase() !== AMBIENCE_KEY) { unknown.push(file.name); return null; }
       add(file.name, function (type) { return Promise.resolve(new Blob([file], { type: type })); });
       return null;
     })).then(function () {
-      var done = 0;
+      var done = 0, loops = 0;
       return jobs.reduce(function (chain, job) {
         return chain.then(function () {
-          if (status) status.textContent = "Speichere " + (done + 1) + " von " + jobs.length + " …";
+          if (status) status.textContent = "Speichere " + (done + loops + 1) + " von " + jobs.length + " …";
           return job.blob().then(function (blob) {
             return Store.put("audio", job.slot, { blob: blob, name: job.name });
-          }).then(function () { done++; }, function () { failed++; });
+          }).then(function () { if (job.loop) loops++; else done++; }, function () { failed++; });
         });
       }, Promise.resolve()).then(function () {
-        return { saved: done, unknown: unknown, failed: failed };
+        return Promise.all(cueFiles.map(function (read) {
+          return read().then(null, function () { return ""; });
+        })).then(mergeAmbience);
+      }).then(function (badCues) {
+        return { saved: done, loops: loops, cues: cueFiles.length - badCues, unknown: unknown, failed: failed + badCues };
       });
     });
   }
 
-  /* The player sits under the title; nothing shows while a slot is empty. */
+  /* Ambience under the voice. The voice is a plain <audio> element and stays
+     outside Web Audio, so it plays whatever happens here; the loop is a Web
+     Audio buffer (seamless, and its volume works on iOS too). Any failure
+     leaves the voice alone. */
+  var amb = { ctx: null, wanted: false, buffers: new Map(), stops: [] };
+  function audioContext() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try {
+      if (!amb.ctx) amb.ctx = new AC();
+      if (amb.ctx.state === "suspended" && amb.ctx.resume) {
+        var resumed = amb.ctx.resume();
+        if (resumed && resumed.catch) resumed.catch(function () {});
+      }
+    } catch (e) { return null; }
+    return amb.ctx;
+  }
+  function ambienceLevel() {
+    var v = load("ambience", 0.5);
+    return typeof v === "number" && v >= 0 && v <= 1 ? v : 0.5;
+  }
+  /* decoded loops, the last few only: they are large in memory */
+  function loopBuffer(name, ctx) {
+    if (!amb.buffers.has(name)) {
+      amb.buffers.set(name, Store.get("audio", "ambience:" + name).then(function (saved) {
+        if (!saved) throw new Error("no loop");
+        return saved.blob.arrayBuffer();
+      }).then(function (bytes) {
+        return new Promise(function (ok, bad) {
+          var p = ctx.decodeAudioData(bytes, ok, bad);
+          if (p && p.then) p.then(ok, bad);
+        });
+      }));
+      if (amb.buffers.size > 3) amb.buffers.delete(amb.buffers.keys().next().value);
+    }
+    return amb.buffers.get(name);
+  }
+  /* cue in force at second t: the last one that has started */
+  function cueAt(cues, t) {
+    var loop = null;
+    cues.forEach(function (c) { if (c.t <= t + 0.05) loop = c.loop; });
+    return loop;
+  }
+  function ambienceFor(voice, cues, meta) {
+    var current = null, playing = null, token = 0;
+    var level = function (name) { return (meta.loops[name] ? meta.loops[name].gain : 1) * ambienceLevel() * 2; };
+    function fadeOut(layer, secs) {
+      try {
+        var g = layer.gain.gain, now = layer.ctx.currentTime;
+        g.cancelScheduledValues(now);
+        g.setValueAtTime(g.value, now);
+        g.linearRampToValueAtTime(0, now + secs);
+        layer.src.stop(now + secs + 0.05);
+      } catch (e) { /* already stopped */ }
+    }
+    function want(name, secs) {
+      if (name === playing) return;
+      playing = name;
+      var my = ++token;
+      if (current) fadeOut(current, secs);
+      current = null;
+      if (!name) return;
+      var ctx = audioContext();
+      if (!ctx) return;
+      loopBuffer(name, ctx).then(function (buffer) {
+        if (my !== token || voice.paused) return;
+        var src = ctx.createBufferSource(), gain = ctx.createGain();
+        var period = meta.loops[name] && meta.loops[name].period;
+        var cycle = period && buffer.duration >= 1 + period;
+        src.buffer = buffer;
+        src.loop = true;
+        // the file runs past one period: loop a whole period, clear of the encoder's lead-in
+        if (cycle) { src.loopStart = 1; src.loopEnd = 1 + period; }
+        src.connect(gain);
+        gain.connect(ctx.destination);
+        var now = ctx.currentTime;
+        gain.gain.setValueAtTime(0, now);
+        gain.gain.linearRampToValueAtTime(level(name), now + secs);
+        src.start(now, cycle ? 1 : 0);
+        current = { ctx: ctx, src: src, gain: gain, name: name };
+      }).catch(function () { /* the voice plays alone */ });
+    }
+    var follow = function (secs) { return function () { if (!voice.paused) want(cueAt(cues, voice.currentTime), secs); }; };
+    voice.addEventListener("play", function () { amb.wanted = true; want(cueAt(cues, voice.currentTime), 2); });
+    voice.addEventListener("timeupdate", follow(4));
+    voice.addEventListener("seeked", follow(2));
+    voice.addEventListener("pause", function () { want(null, 1.5); });
+    voice.addEventListener("ended", function () { want(null, 1.5); });
+    amb.stops.push(function () { token++; playing = null; if (current) fadeOut(current, 0.3); current = null; });
+    return {
+      setLevel: function () {
+        if (!current) return;
+        try { current.gain.gain.setTargetAtTime(level(current.name), current.ctx.currentTime, 0.1); } catch (e) { /* ignore */ }
+      }
+    };
+  }
+  function stopAmbience() {
+    amb.stops.forEach(function (stop) { stop(); });
+    amb.stops = [];
+  }
+
+  /* The player sits under the title; nothing shows while a slot is empty.
+     Where the slot has ambience cues, a "Hintergrund" slider goes with it. */
   function audioPlayer(slot) {
-    var box = el("div", { className: "row audio" });
-    Store.get("audio", slot).then(function (saved) {
-      if (!saved) return;
-      var url = URL.createObjectURL(saved.blob);
-      audioUrls.push(url);
-      box.append(el("audio", { controls: true, preload: "metadata", src: url }));
-    }, function () {});
+    var box = el("div", { className: "audio-player" });
+    Promise.all([Store.get("audio", slot), Store.get("audio", AMBIENCE_KEY).then(null, function () { return null; })])
+      .then(function (found) {
+        var saved = found[0];
+        if (!saved) return;
+        var url = URL.createObjectURL(saved.blob);
+        audioUrls.push(url);
+        var voice = el("audio", { controls: true, preload: "metadata", src: url });
+        box.append(voice);
+        var meta = found[1] && found[1].data;
+        var cues = meta && meta.slots && meta.slots[slot.toLowerCase()];
+        if (!cues || !cues.some(function (c) { return c.loop; })) return;
+        try {
+          var control = ambienceFor(voice, cues, meta);
+          var shown = el("output", { textContent: Math.round(ambienceLevel() * 100) + " %" });
+          var slider = el("input", { type: "range", min: 0, max: 100, step: 5, value: String(Math.round(ambienceLevel() * 100)),
+            ariaLabel: "Lautstärke Hintergrund" });
+          slider.oninput = function () {
+            save("ambience", Number(slider.value) / 100);
+            shown.textContent = slider.value + " %";
+            control.setLevel();
+          };
+          box.append(el("label", { className: "field ambience" }, [el("span", { textContent: "Hintergrund" }), slider, shown]));
+        } catch (e) { /* the voice plays alone */ }
+      }, function () {});
     return box;
   }
   /* Attaching by hand, at the foot of an entry; redraws the screen so the
@@ -1316,6 +1491,8 @@
       importAudio(files, audioStatus).then(function (r) {
         render();
         tell(r.saved + " Audiodateien gespeichert." +
+          (r.loops ? " " + r.loops + " Hintergrundschleifen." : "") +
+          (r.cues ? " Hintergrund-Zuordnung aktualisiert." : "") +
           (r.unknown.length ? " " + r.unknown.length + " passen zu keinem Eintrag und wurden übersprungen." : "") +
           (r.failed ? " " + r.failed + " konnten nicht gelesen werden." : ""));
       }, function () { audioStatus.textContent = ""; tell("Die Dateien konnten nicht gelesen werden. Nichts geändert."); });
@@ -1327,8 +1504,11 @@
     Store.keys("audio").then(function (keys) {
       var slots = audioSlots(), have = new Set(keys);
       var voiced = slots.told.filter(function (s) { return have.has(s); }).length;
-      audio.textContent = "Vertont: " + voiced + " von " + slots.told.length + " Erzähltexten (" + keys.length +
-        " Audiodateien). Nicht im Spielstand enthalten: Originale aufbewahren.";
+      var voice = keys.filter(function (k) { return !isAmbienceKey(k); }).length;
+      var loops = keys.filter(function (k) { return String(k).indexOf("ambience:") === 0; }).length;
+      audio.textContent = "Vertont: " + voiced + " von " + slots.told.length + " Erzähltexten (" + voice +
+        " Audiodateien" + (loops ? ", " + loops + " Hintergrundschleifen" : "") +
+        "). Nicht im Spielstand enthalten: Originale aufbewahren.";
       if (keys.length) audioActions.append(button("Alles Audio entfernen", function () {
         ask("Alle " + keys.length + " Audiodateien entfernen?", "Entfernen", function () {
           Promise.all(keys.map(function (k) { return Store.remove("audio", k); })).then(render);
@@ -1347,6 +1527,7 @@
     settle();
     var view = document.getElementById("view");
     view.textContent = "";
+    stopAmbience();
     audioUrls.forEach(function (url) { URL.revokeObjectURL(url); });
     audioUrls = [];
     var m = location.hash.slice(1).match(/^([^/]*)\/?(.*)$/);
@@ -1371,6 +1552,10 @@
       document.getElementById("back").onclick = function () { history.back(); };
       window.addEventListener("hashchange", function () { showEnglish = false; render(); });
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+      // phones start Web Audio only from a tap: any tap once a loop was wanted
+      if (document.addEventListener) ["touchend", "click"].forEach(function (type) {
+        document.addEventListener(type, function () { if (amb.wanted) audioContext(); }, true);
+      });
       loadPacks().catch(function () {
         rebuild();
         document.getElementById("errors").append(
