@@ -218,14 +218,16 @@
   function ask(text, yesLabel, yes) { dialog(text, [[yesLabel, yes], ["Abbrechen"]]); }
   function tell(text) { dialog(text, [["OK"]]); }
 
-  /* A hidden file input behind an ordinary button. */
-  function filePicker(label, accept, onFile) {
+  /* A hidden file input behind an ordinary button. With "multiple" the
+     handler gets every picked file as an array. */
+  function filePicker(label, accept, onFile, multiple) {
     var input = el("input", { type: "file", hidden: true });
     if (accept) input.accept = accept;
+    if (multiple) input.multiple = true;
     input.onchange = function () {
-      var file = input.files[0];
+      var files = Array.prototype.slice.call(input.files || []);
       input.value = "";
-      if (file) onFile(file);
+      if (files.length) onFile(multiple ? files : files[0]);
     };
     return el("span", {}, [button(label, function () { input.click(); }), input]);
   }
@@ -773,37 +775,144 @@
     ]);
   }
 
-  /* One mp3 per slot: an entry's id, or "entry#part". The file is copied into
-     the app, so moving or deleting the original changes nothing. */
+  /* Audio, one file per slot: an entry's id, or "entry#part" for a result.
+     Files are copied into the app, so moving or deleting the original
+     changes nothing. The voice-over tool names its files after the slot:
+     <entry id>.<ext>, a result as <entry id>__<part id>.<ext> ("#" works
+     too), and hands them over loose or as one zip (Daten > Audio importieren). */
+  var AUDIO_TYPES = { mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", ogg: "audio/ogg", oga: "audio/ogg",
+    opus: "audio/ogg", wav: "audio/wav", webm: "audio/webm", flac: "audio/flac" };
+  var AUDIO_ACCEPT = "audio/*,.zip," + Object.keys(AUDIO_TYPES).map(function (x) { return "." + x; }).join(",");
+  function narrated(blocks) {
+    return (blocks || []).some(function (b) { return b.type === "lore" || b.type === "result"; });
+  }
+  /* every slot, by its lower-case name; .told = the slots with narration */
+  function audioSlots() {
+    var all = new Map(), told = [];
+    entries.forEach(function (e) {
+      var id = e.id.toLowerCase();
+      all.set(id, id);
+      if (narrated(e.blocks)) told.push(id);
+      (e.parts || []).forEach(function (p, i) {
+        var slot = id + "#" + (p.id || i + 1);
+        all.set(slot.toLowerCase(), slot);
+        if (narrated(p.blocks)) told.push(slot);
+      });
+    });
+    all.told = told;
+    return all;
+  }
+  function audioType(name) {
+    var m = /\.([a-z0-9]+)$/i.exec(name);
+    return m ? AUDIO_TYPES[m[1].toLowerCase()] : undefined;
+  }
+  /* The files of a zip, read off its central directory (stored or deflated,
+     no zip64); each file's bytes are read only when it is saved. */
+  function zipFiles(file) {
+    var tail = Math.min(file.size, 65557);
+    return file.slice(file.size - tail).arrayBuffer().then(function (buf) {
+      var d = new DataView(buf), end = -1;
+      for (var i = buf.byteLength - 22; i >= 0; i--) if (d.getUint32(i, true) === 0x06054b50) { end = i; break; }
+      if (end < 0) throw new Error("not a zip");
+      var count = d.getUint16(end + 10, true), size = d.getUint32(end + 12, true), start = d.getUint32(end + 16, true);
+      return file.slice(start, start + size).arrayBuffer().then(function (dir) {
+        var c = new DataView(dir), list = [], p = 0;
+        for (var n = 0; n < count; n++) {
+          if (c.getUint32(p, true) !== 0x02014b50) throw new Error("bad zip");
+          var nameLength = c.getUint16(p + 28, true);
+          list.push({ name: new TextDecoder().decode(new Uint8Array(dir, p + 46, nameLength)),
+            method: c.getUint16(p + 10, true), size: c.getUint32(p + 20, true), offset: c.getUint32(p + 42, true) });
+          p += 46 + nameLength + c.getUint16(p + 30, true) + c.getUint16(p + 32, true);
+        }
+        return list.map(function (z) {
+          z.blob = function (type) {
+            return file.slice(z.offset, z.offset + 30).arrayBuffer().then(function (head) {
+              var h = new DataView(head);
+              var from = z.offset + 30 + h.getUint16(26, true) + h.getUint16(28, true);
+              var raw = file.slice(from, from + z.size);
+              if (z.method === 0) return new Blob([raw], { type: type });
+              if (z.method === 8 && typeof DecompressionStream === "function") {
+                return new Response(raw.stream().pipeThrough(new DecompressionStream("deflate-raw"))).blob()
+                  .then(function (b) { return new Blob([b], { type: type }); });
+              }
+              throw new Error("zip method " + z.method);
+            });
+          };
+          return z;
+        });
+      });
+    });
+  }
+  /* Loose audio files and zips in one go: each file lands in the slot it is
+     named after (replacing what was there); other names are skipped. */
+  function importAudio(files, status) {
+    var slots = audioSlots(), jobs = [], unknown = [], failed = 0;
+    // a book's worth of audio is large: ask the browser not to evict it
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+    function add(name, getBlob) {
+      var base = name.split(/[\\/]/).pop(), type = audioType(base);
+      if (!type) return;  // folders, notes and the like in a zip
+      var slot = slots.get(base.replace(/\.[^.]+$/, "").replace("__", "#").toLowerCase());
+      if (!slot) { unknown.push(base); return; }
+      jobs.push({ slot: slot, name: base, blob: function () { return getBlob(type); } });
+    }
+    return Promise.all(files.map(function (file) {
+      if (/\.zip$/i.test(file.name)) {
+        return zipFiles(file).then(function (list) {
+          list.forEach(function (z) { add(z.name, z.blob); });
+        }, function () { failed++; });
+      }
+      if (!audioType(file.name)) { unknown.push(file.name); return null; }
+      add(file.name, function (type) { return Promise.resolve(new Blob([file], { type: type })); });
+      return null;
+    })).then(function () {
+      var done = 0;
+      return jobs.reduce(function (chain, job) {
+        return chain.then(function () {
+          if (status) status.textContent = "Speichere " + (done + 1) + " von " + jobs.length + " …";
+          return job.blob().then(function (blob) {
+            return Store.put("audio", job.slot, { blob: blob, name: job.name });
+          }).then(function () { done++; }, function () { failed++; });
+        });
+      }, Promise.resolve()).then(function () {
+        return { saved: done, unknown: unknown, failed: failed };
+      });
+    });
+  }
+
+  /* The player sits under the title; nothing shows while a slot is empty. */
+  function audioPlayer(slot) {
+    var box = el("div", { className: "row audio" });
+    Store.get("audio", slot).then(function (saved) {
+      if (!saved) return;
+      var url = URL.createObjectURL(saved.blob);
+      audioUrls.push(url);
+      box.append(el("audio", { controls: true, preload: "metadata", src: url }));
+    }, function () {});
+    return box;
+  }
+  /* Attaching by hand, at the foot of an entry; redraws the screen so the
+     player above follows. */
   function audioSlot(slot) {
     var box = el("div", { className: "row audio" });
     function attach(file) {
-      if (!/^audio\//.test(file.type) && !/\.(mp3|m4a|wav|ogg)$/i.test(file.name)) {
+      if (!/^audio\//.test(file.type) && !audioType(file.name)) {
         tell("Das ist keine Audiodatei.");
         return;
       }
-      file.arrayBuffer().then(function (bytes) {
-        var blob = new Blob([bytes], { type: file.type || "audio/mpeg" });
-        return Store.put("audio", slot, { blob: blob, name: file.name });
-      }).then(show, function () { tell("Die Datei konnte nicht gespeichert werden."); });
+      Store.put("audio", slot, { blob: new Blob([file], { type: file.type || audioType(file.name) || "audio/mpeg" }), name: file.name })
+        .then(render, function () { tell("Die Datei konnte nicht gespeichert werden."); });
     }
-    function show() {
-      Store.get("audio", slot).then(function (saved) {
-        box.textContent = "";
-        if (!saved) { box.append(filePicker("MP3 anhängen", "audio/*,.mp3", attach)); return; }
-        var url = URL.createObjectURL(saved.blob);
-        audioUrls.push(url);
-        box.append(
-          el("audio", { controls: true, preload: "metadata", src: url }),
-          el("span", { className: "meta", textContent: saved.name }),
-          filePicker("Ersetzen", "audio/*,.mp3", attach),
-          button("Entfernen", function () {
-            ask("MP3 entfernen?", "Entfernen", function () { Store.remove("audio", slot).then(show); });
-          })
-        );
-      }, function () { box.textContent = "Audio ist hier nicht verfügbar."; });
-    }
-    show();
+    Store.get("audio", slot).then(function (saved) {
+      if (!saved) { box.append(filePicker("Audio anhängen", AUDIO_ACCEPT, attach)); return; }
+      box.append(
+        el("span", { className: "meta", textContent: "Audio: " + saved.name }),
+        filePicker("Ersetzen", AUDIO_ACCEPT, attach),
+        button("Entfernen", function () {
+          ask("Audio entfernen?", "Entfernen", function () { Store.remove("audio", slot).then(render); });
+        })
+      );
+    }, function () { box.textContent = "Audio ist hier nicht verfügbar."; });
     return box;
   }
 
@@ -828,7 +937,7 @@
     view.append(el("div", { className: "entry-head" }, [
       el("div", { className: "kicker", textContent: kind + (entry.page ? " · S. " + entry.page : "") }),
       button(showEnglish ? "Deutsch" : "EN", function () { showEnglish = !showEnglish; render(); }, "lang")
-    ]), el("h1", { textContent: entry.title || entry.id }));
+    ]), el("h1", { textContent: entry.title || entry.id }), audioPlayer(entry.id.toLowerCase()));
     renderBlocks(view, entry.blocks, entry.id.toLowerCase());
 
     (entry.parts || []).forEach(function (part, i) {
@@ -840,7 +949,7 @@
         seen[entry.id.toLowerCase() + "#" + (part.id || i + 1)] = true;
         save("read", seen);
         box.textContent = "";
-        box.append(heading(label));
+        box.append(heading(label), audioPlayer(entry.id.toLowerCase() + "#" + (part.id || i + 1)));
         renderBlocks(box, part.blocks, entry.id.toLowerCase() + "#" + (part.id || i + 1));
         box.append(copyRow(function () { return part.blocks; }),
           audioSlot(entry.id.toLowerCase() + "#" + (part.id || i + 1)));
@@ -1188,7 +1297,7 @@
     var actions = [filePicker("Inhaltsdatei importieren", "", importPack)];
     // a bundle repeats ids of single packs, so it needs a clean slate
     if (packs.length > 1) actions.push(button("Alle Inhalte entfernen", function () {
-      ask("Alle " + packs.length + " Inhaltsdateien entfernen? Spielstand und MP3s bleiben.", "Entfernen", function () {
+      ask("Alle " + packs.length + " Inhaltsdateien entfernen? Spielstand und Audio bleiben.", "Entfernen", function () {
         Promise.all(packs.map(function (p) { return Store.remove("packs", p.name); })).then(loadPacks).then(render);
       });
     }));
@@ -1199,13 +1308,33 @@
       filePicker("Importieren", "", importSave)
     ]));
 
+    // the voice-over arrives in batches: loose files or one zip, named by entry
     var audio = el("p", { className: "meta" });
+    var audioStatus = el("p", { className: "meta" });
+    var audioActions = row([filePicker("Audio importieren", AUDIO_ACCEPT, function (files) {
+      audioStatus.textContent = "Lese Dateien …";
+      importAudio(files, audioStatus).then(function (r) {
+        render();
+        tell(r.saved + " Audiodateien gespeichert." +
+          (r.unknown.length ? " " + r.unknown.length + " passen zu keinem Eintrag und wurden übersprungen." : "") +
+          (r.failed ? " " + r.failed + " konnten nicht gelesen werden." : ""));
+      }, function () { audioStatus.textContent = ""; tell("Die Dateien konnten nicht gelesen werden. Nichts geändert."); });
+    }, true)]);
+    view.append(heading("Vertonung"), audio, audioActions, audioStatus);
     var storage = el("p", { className: "meta" });
-    view.append(heading("Speicher"), audio, storage);
+    view.append(heading("Speicher"), storage);
     legend.forEach(function (n) { view.append(n); });
     Store.keys("audio").then(function (keys) {
-      audio.textContent = keys.length + " MP3s angehängt. Sie sind nicht im Spielstand enthalten: Originale aufbewahren.";
-    }, function () { audio.textContent = "Speicher ist hier nicht verfügbar."; });
+      var slots = audioSlots(), have = new Set(keys);
+      var voiced = slots.told.filter(function (s) { return have.has(s); }).length;
+      audio.textContent = "Vertont: " + voiced + " von " + slots.told.length + " Erzähltexten (" + keys.length +
+        " Audiodateien). Nicht im Spielstand enthalten: Originale aufbewahren.";
+      if (keys.length) audioActions.append(button("Alles Audio entfernen", function () {
+        ask("Alle " + keys.length + " Audiodateien entfernen?", "Entfernen", function () {
+          Promise.all(keys.map(function (k) { return Store.remove("audio", k); })).then(render);
+        });
+      }));
+    }, function () { audio.textContent = "Audio ist hier nicht verfügbar."; });
     if (navigator.storage && navigator.storage.persisted) {
       navigator.storage.persisted().then(function (yes) {
         storage.textContent = yes ? "Dauerhafter Speicher: ja." :
