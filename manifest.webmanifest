@@ -1,7 +1,7 @@
 {
-  "name": "Quest-Begleiter",
+  "name": "Quest Companion",
   "short_name": "Quest",
-  "lang": "de",
+  "lang": "en",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

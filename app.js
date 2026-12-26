@@ -18,25 +18,31 @@
   var FATE = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
   // Fate tokens differ by letter and colour; "D:rot". A bare letter is an old
   // save from before colours were tracked.
-  var FATE_COLOURS = ["lila", "grün", "rot"];
+  var FATE_COLOURS = ["lila", "grün", "rot"];   // stored names, kept for old saves
+  var COLOUR_NAMES = { lila: "purple", "grün": "green", rot: "red" };
+  function colourName(c) { return COLOUR_NAMES[c] || c; }
   var FATE_TOKEN = /^[A-Z](:(lila|grün|rot))?$/;
   var LAST_DAY = 13;
   /* Moon Dial: one counter of Time Periods. 0 = not set yet (the book sets
      it to Day 1 at Dawn after the first arc); then Midnight, Dawn, Daylight,
      Dusk, and the day counts up on reaching Midnight. Room for one day past
      the deadline. */
-  var PERIODS = ["Mitternacht", "Morgengrauen", "Tageslicht", "Abenddämmerung"];
+  var PERIODS = ["Midnight", "Dawn", "Daylight", "Dusk"];
   var LAST_TICK = (LAST_DAY + 1) * 4 - 1;
   function dial(tick) {
     return tick ? { day: Math.floor(tick / 4) + 1, period: PERIODS[tick % 4] } : null;
   }
   function dialText(tick) {
     var d = dial(tick);
-    return d ? "Tag " + d.day + " · " + d.period : "noch nicht gestellt";
+    return d ? "Day " + d.day + " · " + d.period : "not set yet";
   }
   var SECRET_KINDS = { secret: true, ending: true, event: true };
   var path = null;    // the campaign path from an imported pack (or the test data)
   var REF = /\[\[([^\]]+)\]\]/;
+  /* The story (narration, hero lines, results) is German; rules, setup and
+     the app itself are English, as in the book. The switch on an entry turns
+     its story to English too. */
+  var STORY = { lore: true, hero: true, result: true };
   var showEnglish = false;
   var revealed = null; // entry confirmed or navigated to in this page session
 
@@ -54,15 +60,15 @@
     quests = []; chapters = []; entries = new Map(); problems = []; path = null;
     sources().forEach(function (data) {
       if (data.path) path = data.path;
-      [[quests, data.quests, "Quest"], [chapters, data.chapters, "Kapitel"]].forEach(function (set) {
+      [[quests, data.quests, "Quest"], [chapters, data.chapters, "Chapter"]].forEach(function (set) {
         (set[1] || []).forEach(function (item) {
-          if (set[0].some(function (x) { return x.id === item.id; })) problems.push("Doppelt: " + set[2] + " " + item.id);
+          if (set[0].some(function (x) { return x.id === item.id; })) problems.push("Twice: " + set[2] + " " + item.id);
           else set[0].push(item);
         });
       });
       Object.keys(data.entries || {}).forEach(function (id) {
         var key = id.toLowerCase();
-        if (entries.has(key)) problems.push("Doppelter Eintrag: " + id);
+        if (entries.has(key)) problems.push("Entry twice: " + id);
         else entries.set(key, Object.assign({ id: id }, data.entries[id]));
       });
     });
@@ -72,7 +78,7 @@
     findReveals();
     var errors = document.getElementById("errors");
     errors.textContent = "";
-    if (!quests.length) problems.push("Keine Daten geladen.");
+    if (!quests.length) problems.push("No data loaded.");
     problems.forEach(function (p) { errors.append(el("p", { textContent: p })); });
   }
 
@@ -201,8 +207,8 @@
   function card(kids, cls) { return el("section", { className: "card" + (cls ? " " + cls : "") }, kids); }
   function setTitle(text) { var t = document.getElementById("title"); if (t) t.textContent = text; }
   /* what an entry is, in a word; shown above its title */
-  var KIND_LABELS = { intro: "Einleitung", setup: "Aufbau", rules: "Questende", encounter: "Begegnung",
-    intrigue: "Intrige", ending: "Abschluss", secret: "Geheimes Logbuch", event: "Ereignis", story: "Kapitel" };
+  var KIND_LABELS = { intro: "Introduction", setup: "Setup", rules: "Quest End", encounter: "Encounter",
+    intrigue: "Intrigue", ending: "Ending", secret: "Secret Log", event: "Event", story: "Chapter" };
 
   function dialog(text, buttons) {
     var d = el("dialog");
@@ -215,7 +221,7 @@
     d.showModal();
     settle();
   }
-  function ask(text, yesLabel, yes) { dialog(text, [[yesLabel, yes], ["Abbrechen"]]); }
+  function ask(text, yesLabel, yes) { dialog(text, [[yesLabel, yes], ["Cancel"]]); }
   function tell(text) { dialog(text, [["OK"]]); }
 
   /* A hidden file input behind an ordinary button. With "multiple" the
@@ -236,9 +242,9 @@
      never tells whether something exists before it is pressed. */
   function open(id) {
     var entry = entries.get(id.toLowerCase());
-    if (!entry) { tell("Kein Eintrag."); return; }
+    if (!entry) { tell("No entry."); return; }
     var go = function () { revealed = entry.id; location.hash = "e/" + encodeURIComponent(entry.id); };
-    if (SECRET_KINDS[entry.kind]) ask("Wirklich aufdecken?", "Ja, anzeigen", go);
+    if (SECRET_KINDS[entry.kind]) ask("Really reveal it?", "Yes, show it", go);
     else go();
   }
   function entryButton(label, id) {
@@ -253,9 +259,9 @@
   }
 
   function codeForm() {
-    var input = el("input", { type: "text", placeholder: "A01 oder E02-2", ariaLabel: "Code",
+    var input = el("input", { type: "text", placeholder: "A01 or E02-2", ariaLabel: "Code",
       autocomplete: "off", autocapitalize: "characters", spellcheck: false, enterKeyHint: "go" });
-    var form = el("form", { className: "code" }, [input, el("button", { type: "submit", textContent: "Öffnen", className: "primary" })]);
+    var form = el("form", { className: "code" }, [input, el("button", { type: "submit", textContent: "Open", className: "primary" })]);
     form.onsubmit = function (ev) {
       ev.preventDefault();
       var code = input.value.replace(/\s+/g, "").toUpperCase();
@@ -268,12 +274,12 @@
      often. Recently opened codes come back with one tap. */
   function codeScreen(view) {
     setTitle("Code");
-    view.append(el("h1", { textContent: "Code nachschlagen" }),
-      el("p", { className: "meta", textContent: "Geheimes Logbuch oder Ereigniskarte: den Code eingeben, den Buch oder Karte nennen." }),
+    view.append(el("h1", { textContent: "Look up a code" }),
+      el("p", { className: "meta", textContent: "Secret Log or Event card: enter the code the book or the card gives." }),
       codeForm());
     var recent = load("recent", []).filter(function (id) { return entries.has(id.toLowerCase()); });
     if (recent.length) {
-      view.append(heading("Zuletzt geöffnet"), row(recent.map(function (id) {
+      view.append(heading("Recently opened"), row(recent.map(function (id) {
         return entryButton(id.replace(/^sl-/i, ""), id);
       })));
     }
@@ -352,9 +358,9 @@
     if (c) return c.label;
     var e = entries.get(String(n.entry || id).toLowerCase());
     if (e && e.title) return e.title;
-    return n.kind === "end" ? "Ende" : "S. " + (n.page || "?");
+    return n.kind === "end" ? "End" : "p. " + (n.page || "?");
   }
-  function pageNote(id) { var n = pnode(id); return n && n.page ? "S. " + n.page : ""; }
+  function pageNote(id) { var n = pnode(id); return n && n.page ? "p. " + n.page : ""; }
 
   /* the printed choices still open from a node */
   function options(id, s) {
@@ -370,7 +376,7 @@
   function choiceLabel(c, pool) {
     var bits = [c.label || (pool ? pageNote(c.to) : nodeTitle(c.to))];
     if (!c.label && !pool && pageNote(c.to) && bits[0] !== pageNote(c.to)) bits.push(pageNote(c.to));
-    if (c.events) bits.push(c.events + (c.events === 1 ? " Ereignis" : " Ereignisse"));
+    if (c.events) bits.push(c.events + (c.events === 1 ? " Event" : " Events"));
     return bits.join(" · ");
   }
   function go(s, c, extra) {
@@ -389,19 +395,19 @@
   function pathCard(view) {
     var s = pathState();
     if (!s.steps.length) {
-      view.append(card([el("div", { className: "kicker", textContent: "Kampagne" }),
-        el("h1", { textContent: "Noch nicht begonnen" }),
-        el("p", { className: "meta", textContent: "Der Weg führt Schritt für Schritt durch das Buch: was als Nächstes zu lesen oder zu spielen ist, und welche Wege das Buch anbietet." }),
-        button("Kampagne beginnen", function () { go(s, { to: path.start, events: 0 }); }, "primary wide")], "now"));
+      view.append(card([el("div", { className: "kicker", textContent: "Campaign" }),
+        el("h1", { textContent: "Not started yet" }),
+        el("p", { className: "meta", textContent: "The path leads through the book step by step: what to read or play next, and which ways the book offers." }),
+        button("Start the campaign", function () { go(s, { to: path.start, events: 0 }); }, "primary wide")], "now"));
       return;
     }
     if (foreign(s)) {
       // never offer undo here: it would delete steps that belong to the other content
-      view.append(card([el("div", { className: "kicker", textContent: "Kampagne" }),
-        el("p", { textContent: "Der gespeicherte Weg gehört zu anderen Inhalten als den geladenen (zum Beispiel zum Test-Weg oder zu einer entfernten Inhaltsdatei). Nichts wurde verändert." }),
-        el("p", { className: "meta", textContent: "Die passende Inhaltsdatei wieder importieren, dann geht es dort weiter. Oder den Spielstand sichern und hier neu beginnen." }),
-        el("div", { className: "stack" }, [button("Spielstand exportieren", exportSave, "wide"), button("Hier neu beginnen", function () {
-          ask("Den gespeicherten Weg löschen und neu beginnen? Vorher exportieren, falls er noch gebraucht wird.", "Löschen", function () {
+      view.append(card([el("div", { className: "kicker", textContent: "Campaign" }),
+        el("p", { textContent: "The saved path belongs to other content than the one loaded (for example the test path, or a content file that was removed). Nothing was changed." }),
+        el("p", { className: "meta", textContent: "Import the matching content file again to carry on there. Or export the save and start over here." }),
+        el("div", { className: "stack" }, [button("Export save", exportSave, "wide"), button("Start over here", function () {
+          ask("Delete the saved path and start over? Export it first if it is still needed.", "Delete", function () {
             savePath({ steps: [], done: false }); render();
           });
         }, "link")])], "now"));
@@ -409,55 +415,55 @@
     }
     var step = current(s), n = pnode(step.node);
     if (!n) {
-      view.append(card([el("div", { className: "kicker", textContent: "Kampagne" }),
-        el("p", { textContent: "Der aktuelle Schritt fehlt in den geladenen Inhalten (vielleicht wurde die Inhaltsdatei ersetzt)." }),
-        el("p", { className: "meta", textContent: "Unter Kampagne → Weg lässt sich die Position von Hand setzen; die bisherigen Schritte bleiben." }),
-        el("div", { className: "stack" }, [button("Position setzen", function () { location.hash = "campaign"; }, "primary wide"),
-          button("Spielstand exportieren", exportSave, "wide")]),
-        row([button("Letzten Schritt zurücknehmen", undoStep, "link")])], "now"));
+      view.append(card([el("div", { className: "kicker", textContent: "Campaign" }),
+        el("p", { textContent: "The current step is missing from the loaded content (maybe the content file was replaced)." }),
+        el("p", { className: "meta", textContent: "Under Campaign → Path the position can be set by hand; the steps so far stay." }),
+        el("div", { className: "stack" }, [button("Set position", function () { location.hash = "campaign"; }, "primary wide"),
+          button("Export save", exportSave, "wide")]),
+        row([button("Undo last step", undoStep, "link")])], "now"));
       return;
     }
     var box = card([], "now");
     view.append(box);
-    var kindWord = { quest: "Quest", read: "Lesen", pool: "Ereigniskarte", end: "Ende" }[n.kind] || "";
-    box.append(el("div", { className: "kicker", textContent: ["Jetzt", kindWord, pageNote(step.node)].filter(Boolean).join(" · ") }),
+    var kindWord = { quest: "Quest", read: "Read", pool: "Event card", end: "End" }[n.kind] || "";
+    box.append(el("div", { className: "kicker", textContent: ["Now", kindWord, pageNote(step.node)].filter(Boolean).join(" · ") }),
       el("h1", { textContent: nodeTitle(step.node) }));
 
     if (step.events && !s.done) {
       var ticks = el("div", { className: "ticks" });
       for (var i = 1; i <= step.events; i++) {
         (function (i) {
-          ticks.append(button("Ereignis " + i, function () {
+          ticks.append(button("Event " + i, function () {
             step.ticks = step.ticks >= i ? i - 1 : i;
             savePath(s); render();
           }, step.ticks >= i ? "on" : ""));
         })(i);
       }
-      box.append(heading("Unterwegs · " + step.ticks + " von " + step.events), el("p", { className: "meta",
-        textContent: "Je Ereignis: eine Ereigniskarte ziehen, die Zeit um 1 vorstellen, dann antippen." }), ticks);
+      box.append(heading("On the way · " + step.ticks + " of " + step.events), el("p", { className: "meta",
+        textContent: "Per Event: draw an Event card, advance the time by 1, then tap." }), ticks);
     }
     if (step.revisit) {
       var rv = n.revisit;
       var note = el("div", { className: "block hint" });
-      addText(note, rv ? rv.note : "Hier wurde schon gespielt: nur durchreisen.");
+      addText(note, rv ? rv.note : "Already played here: only passing through.");
       box.append(note);
     }
     if (n.note) { var nn = el("div", { className: "block hint" }); addText(nn, n.note); box.append(nn); }
     if (n.routes) {
       var key = routeKey(s);
-      if (n.routes[key]) box.append(el("div", { className: "block hint", textContent: "Euer bisheriger Weg laut App: " + n.routes[key] + "." }));
+      if (n.routes[key]) box.append(el("div", { className: "block hint", textContent: "Your way so far, per the app: " + n.routes[key] + "." }));
     }
 
     var replay = !step.revisit || (n.revisit && n.revisit.replay);
     if (n.kind === "end") {
-      box.append(el("p", { textContent: "Die Kampagne ist abgeschlossen." }));
+      box.append(el("p", { textContent: "The campaign is complete." }));
     } else if (!s.done) {
       if (n.before && !step.skipped) {
         // only the label and page: the target's title could give the ending away
         n.before.forEach(function (b) {
           var where = pageNote(b.to);
           box.append(row([button(b.label + (where ? " → " + where : ""), function () {
-            ask(b.label + "?" + (where ? " Dann geht es auf " + where + " weiter." : ""), "Ja", function () {
+            ask(b.label + "?" + (where ? " Then it goes on at " + where + "." : ""), "Yes", function () {
               step.skipped = true;
               go(s, { to: b.to, events: b.events || 0 });
             });
@@ -468,40 +474,40 @@
       var main = [], opened = true;
       if (n.kind === "quest" && replay) {
         var q = quests.find(function (x) { return x.id === n.quest; });
-        var qb = q ? questButton(q, "Quest öffnen") : button("Quest öffnen", function () { tell("Kein Eintrag."); });
+        var qb = q ? questButton(q, "Open quest") : button("Open quest", function () { tell("No entry."); });
         qb.className += " primary wide";
         main.push(qb);
         opened = false;
       }
       if ((n.kind === "read" || n.kind === "pool") && n.entry) {
         opened = !!load("read", {})[n.entry.toLowerCase()];
-        var rb = entryButton(n.kind === "pool" ? "Ablauf lesen" : "Lesen", n.entry);
+        var rb = entryButton(n.kind === "pool" ? "Read how it works" : "Read", n.entry);
         rb.className += " wide" + (opened ? "" : " primary");
         main.push(rb);
       }
-      var doneLabel = n.kind === "quest" && replay ? "Quest beendet" : n.kind === "pool" ? "Karte gezogen" : "Weiter";
+      var doneLabel = n.kind === "quest" && replay ? "Quest finished" : n.kind === "pool" ? "Card drawn" : "Continue";
       main.push(button(doneLabel, function () { s.done = true; savePath(s); render(); }, "wide" + (opened ? " primary" : "")));
       box.append(el("div", { className: "stack" }, main));
     } else {
       choices(box, s, step, n);
     }
-    box.append(row([button("Letzten Schritt zurücknehmen", undoStep, "link")]));
+    box.append(row([button("Undo last step", undoStep, "link")]));
   }
 
   /* the campaign sheet at a glance, under the path card */
   function statusStrip(view) {
     var c = campaign();
     var strip = el("div", { className: "strip" }, [
-      c.tick ? el("span", {}, ["Tag ", el("b", { textContent: dial(c.tick).day + " / " + LAST_DAY }),
+      c.tick ? el("span", {}, ["Day ", el("b", { textContent: dial(c.tick).day + " / " + LAST_DAY }),
         " · " + dial(c.tick).period])
-        : el("span", {}, ["Mondscheibe ", el("b", { textContent: "–" })]),
-      el("span", {}, ["Stufe ", el("b", { textContent: String(c.level) })])
+        : el("span", {}, ["Moon Dial ", el("b", { textContent: "–" })]),
+      el("span", {}, ["Level ", el("b", { textContent: String(c.level) })])
     ]);
     c.fate.slice().sort().forEach(function (token) {
       var parts = token.split(":");
       strip.append(el("span", { className: "chip c-" + (parts[1] ? parts[1].replace("ü", "ue") : "none"), textContent: parts[0] }));
     });
-    strip.append(el("a", { href: "#campaign", textContent: "Bogen ›" }));
+    strip.append(el("a", { href: "#campaign", textContent: "Sheet ›" }));
     view.append(strip);
   }
 
@@ -509,35 +515,35 @@
     var list = options(step.node, s);
     var pool = n.kind === "pool";
     if (n.choose) { var ch = el("p"); addText(ch, n.choose); box.append(ch); }
-    else box.append(el("p", { textContent: list.length === 1 ? "Weiter:" : "Wohin geht es weiter?" }));
+    else box.append(el("p", { textContent: list.length === 1 ? "Next:" : "Where to next?" }));
     var open = list.filter(function (o) { return !o.closed; });
     box.append(el("div", { className: "choices" }, list.map(function (o) {
       var label = choiceLabel(o.c, pool);
-      var b = button(label + (o.closed ? " (gespielt)" : ""), function () {
+      var b = button(label + (o.closed ? " (played)" : ""), function () {
         if (open.length === 1) { go(s, o.c); return; }
-        ask("Festlegen: " + label + "?", "Festlegen", function () { go(s, o.c); });
+        ask("Choose: " + label + "?", "Choose", function () { go(s, o.c); });
       });
       b.disabled = o.closed;
       if (o.c.note) return el("div", {}, [b, el("p", { className: "meta", textContent: o.c.note })]);
       return b;
     })));
     if (!open.length && list.length) box.append(el("p", { className: "meta",
-      textContent: "Alle angebotenen Orte sind gespielt. Andere Wege auf der Karte stehen unten." }));
+      textContent: "Every place offered has been played. Other ways on the map are below." }));
     // a printed place that was played can still be travelled to (only passing through)
     var others = (n.other || []).slice();
     list.forEach(function (o) {
       if (o.closed && !others.some(function (c) { return c.to === o.c.to; })) others.push(o.c);
     });
     if (others.length) {
-      var more = el("details", { className: "other" }, [el("summary", { textContent: "Andere Wege auf der Karte" })]);
-      more.append(el("p", { className: "meta", textContent: "Gespielte Orte (nur durchreisen) und Wege, die das Buch hier nicht anbietet. Das Regelbuch (S. 9) erlaubt weiterzureisen oder umzukehren; die Ereignisse auf dem Weg gelten trotzdem." }));
+      var more = el("details", { className: "other" }, [el("summary", { textContent: "Other ways on the map" })]);
+      more.append(el("p", { className: "meta", textContent: "Places already played (passing through only) and ways the book does not offer here. The rulebook (p. 9) allows travelling on or turning back; the Events on the way still apply." }));
       var done = played(s);
       others.forEach(function (c) {
         var t = pnode(c.to);
         var again = !!done[c.to] && !(t && t.repeat);
-        var label = choiceLabel(c, false) + (again ? " (gespielt)" : "");
+        var label = choiceLabel(c, false) + (again ? " (played)" : "");
         more.append(row([button(label, function () {
-          ask("Abweichen: " + label + "?", "Reisen", function () { go(s, c, again ? { revisit: true } : {}); });
+          ask("Change course: " + label + "?", "Travel", function () { go(s, c, again ? { revisit: true } : {}); });
         })]));
       });
       box.append(more);
@@ -550,9 +556,9 @@
     var s = pathState();
     if (!s.steps.length || foreign(s)) return;
     var step = current(s);
-    var what = s.done ? "„" + nodeTitle(step.node) + "“ wieder als offen markieren?" :
-      "Zurück vor „" + nodeTitle(step.node) + "“? Der Schritt wird entfernt.";
-    ask(what, "Zurücknehmen", function () {
+    var what = s.done ? "Mark “" + nodeTitle(step.node) + "” as open again?" :
+      "Go back before “" + nodeTitle(step.node) + "”? The step is removed.";
+    ask(what, "Undo", function () {
       if (s.done) s.done = false;
       else {
         var gone = s.steps.pop(), prev = current(s);
@@ -570,11 +576,11 @@
   }
 
   function home(view) {
-    setTitle("Quest-Begleiter");
+    setTitle("Quest Companion");
     if (path) { pathCard(view); statusStrip(view); }
     else view.append(el("h1", { textContent: "Quests" }));
     // without a path the contents are the way in; with one they are a fallback
-    var all = el("details", { className: "contents", open: !path }, [el("summary", { textContent: "Alle Inhalte in Buchreihenfolge" })]);
+    var all = el("details", { className: "contents", open: !path }, [el("summary", { textContent: "All contents in book order" })]);
     view.append(all);
     contents(all);
   }
@@ -588,7 +594,7 @@
     acts.forEach(function (act) {
       view.append(heading(act));
       // book order inside the act, chapters and quests together
-      var items = chapters.filter(inAct(act)).map(function (c) { return { o: c.order, b: navButton(entryButton(c.label, c.id), "Kapitel") }; })
+      var items = chapters.filter(inAct(act)).map(function (c) { return { o: c.order, b: navButton(entryButton(c.label, c.id), "Chapter") }; })
         .concat(quests.filter(inAct(act)).map(function (q) { return { o: q.order, b: navButton(questButton(q), "Quest") }; }))
         .sort(function (a, b) { return (a.o || 9999) - (b.o || 9999); });
       view.append(el("div", { className: "nav" }, items.map(function (x) { return x.b; })));
@@ -604,7 +610,7 @@
 
   function questScreen(view, id) {
     var q = quests.find(function (x) { return x.id === id; });
-    if (!q) { view.append(el("p", { textContent: "Unbekannte Quest." })); return; }
+    if (!q) { view.append(el("p", { textContent: "Unknown quest." })); return; }
     var p = q.id + "-";
     setTitle(q.label);
     view.append(el("div", { className: "kicker", textContent: q.act }), el("h1", { textContent: q.label }));
@@ -616,46 +622,46 @@
       var playingNow = sn && sn.kind === "quest" && sn.quest === q.id && !s.done &&
         (!step.revisit || (sn.revisit && sn.revisit.replay));
       if (playingNow) {
-        finish = button("Quest beendet → Weg", function () {
+        finish = button("Quest finished → Path", function () {
           s.done = true; savePath(s); location.hash = "";
         }, "primary wide");
       } else if (playedQuests(s)[q.id]) {
-        view.append(el("p", { className: "meta", textContent: "Auf dem Weg schon gespielt." }));
+        view.append(el("p", { className: "meta", textContent: "Already played on the path." }));
       }
     }
 
     // the order of play, top to bottom; the same buttons on every quest
-    view.append(heading("1 · Vorbereiten"), el("div", { className: "nav" }, [
-      navButton(entryButton("Einleitung", p + "intro"), "Vorlesen"),
-      navButton(entryButton("Aufbau", p + "setup"), "Spielfeld, Material, Regeln"),
-      navButton(entryButton("Questende", p + "end"), "Bedingungen")
+    view.append(heading("1 · Prepare"), el("div", { className: "nav" }, [
+      navButton(entryButton("Introduction", p + "intro"), "Read aloud"),
+      navButton(entryButton("Setup", p + "setup"), "Field, components, rules"),
+      navButton(entryButton("Quest End", p + "end"), "Conditions")
     ]));
     // only what the setup placed or a read text named; nothing hints at more
     var tokenGrid = function (title, nums, kind, cls) {
       var shown = nums.filter(function (n) { return known(q, kind + "-" + n); });
       view.append(heading(title));
       if (shown.length) view.append(el("div", { className: "grid " + cls }, shown.map(function (n) { return entryButton(n, p + kind + "-" + n); })));
-      else view.append(el("p", { className: "meta", textContent: "Keine auf dem Spielfeld." }));
+      else view.append(el("p", { className: "meta", textContent: "None on the field." }));
       return nums.filter(function (n) { return shown.indexOf(n) < 0; });
     };
-    var hiddenEnc = tokenGrid("2 · Begegnungen", ENCOUNTERS, "enc", "enc");
-    var hiddenInt = tokenGrid("Intrigen", INTRIGUES, "int", "three int");
+    var hiddenEnc = tokenGrid("2 · Encounters", ENCOUNTERS, "enc", "enc");
+    var hiddenInt = tokenGrid("Intrigues", INTRIGUES, "int", "three int");
     // a way out if the app missed a trigger: every other number, existing or not
     if (reveals[q.id]) {
-      var other = el("details", { className: "other" }, [el("summary", { textContent: "Begegnung oder Intrige nicht aufgeführt?" })]);
-      other.append(el("p", { className: "meta", textContent: "Nur öffnen, wenn das Spiel sie gerade auslöst. Die Liste zeigt jede Nummer, auch solche, die es in dieser Quest nicht gibt." }));
+      var other = el("details", { className: "other" }, [el("summary", { textContent: "Encounter or Intrigue not listed?" })]);
+      other.append(el("p", { className: "meta", textContent: "Open only when the game triggers it right now. The list shows every number, including ones this quest does not have." }));
       var pick = function (word, kind, n) {
         return button(word + " " + n, function () {
-          ask(word + " " + n + " öffnen? Nur, wenn das Spiel sie jetzt auslöst.", "Öffnen", function () { open(p + kind + "-" + n); });
+          ask("Open " + word + " " + n + "? Only if the game triggers it now.", "Open", function () { open(p + kind + "-" + n); });
         });
       };
-      other.append(row(hiddenEnc.map(function (n) { return pick("Begegnung", "enc", n); })
-        .concat(hiddenInt.map(function (n) { return pick("Intrige", "int", n); }))));
+      other.append(row(hiddenEnc.map(function (n) { return pick("Encounter", "enc", n); })
+        .concat(hiddenInt.map(function (n) { return pick("Intrigue", "int", n); }))));
       view.append(other);
     }
-    view.append(heading("Code aus dem Text"), codeForm());
-    view.append(heading("3 · Abschluss"), el("div", { className: "nav" }, [
-      navButton(entryButton("Quest beendet: Ende", p + "ending"), "Erst lesen, wenn die Quest vorbei ist")]));
+    view.append(heading("Code from the text"), codeForm());
+    view.append(heading("3 · Finish"), el("div", { className: "nav" }, [
+      navButton(entryButton("Quest finished: Ending", p + "ending"), "Read only once the quest is over")]));
     if (finish) view.append(finish);
   }
 
@@ -668,20 +674,29 @@
       if (!quest) node.append(button(piece, function () { open("sl-" + piece); }, "ref"));
       else node.append(button(quest[2], function () {
         if (quests.some(function (q) { return q.id === quest[1]; })) openQuest(quest[1]);
-        else tell("Kein Eintrag.");
+        else tell("No entry.");
       }, "ref"));
     });
   }
 
-  function textOf(block) { return (showEnglish ? block.en : block.de) || ""; }
+  function isStory(block) { return !!STORY[block.type || "lore"]; }
+  function textOf(block) {
+    var english = !isStory(block) || showEnglish;
+    return (english ? block.en || block.de : block.de || block.en) || "";
+  }
+  function hasStory(entry) {
+    var any = function (blocks) { return (blocks || []).some(function (b) { return isStory(b) && b.en && b.de; }); };
+    return any(entry.blocks) || (entry.parts || []).some(function (p) { return any(p.blocks); });
+  }
+  function langOf(block) { return !isStory(block) || showEnglish ? (block.en ? "en" : "de") : (block.de ? "de" : "en"); }
   function inParty(block) {
     var party = load("party", HEROES);
     return !block.hero || party.indexOf(block.hero) >= 0;
   }
 
   /* one word per kind of text, in the colour of its kind (style.css) */
-  var BLOCK_LABELS = { setup: "Aufbau", rules: "Regel", condition: "Bedingung", result: "Ergebnis",
-    twist: "Wendung", hint: "Hinweis" };
+  var BLOCK_LABELS = { setup: "Setup", rules: "Rule", condition: "Condition", result: "Result",
+    twist: "Twist", hint: "Hint" };
 
   function renderBlocks(container, blocks, owner) {
     (blocks || []).filter(inParty).forEach(function (b, i) {
@@ -689,7 +704,7 @@
       var type = b.type || "lore";
       /* "flag": our note on a doubtful printed rule; the text stays as printed */
       var flag = typeof b.flag === "string" && b.flag;
-      var node = el("div", { className: "block " + type + (flag ? " flagged" : "") });
+      var node = el("div", { className: "block " + type + (flag ? " flagged" : ""), lang: langOf(b) });
       var who = b.hero || b.speaker || BLOCK_LABELS[type];
       if (who) node.append(el("span", { className: "tag", textContent: who }));
       addText(node, textOf(b));
@@ -704,7 +719,7 @@
   /* Setup checklist read off the book's field layout picture: tiles by code,
      then tokens, figures and marks with the tile they sit on. Ticks last for
      this setup only (cleared with one tap) and are not part of the save. */
-  var KIT_GROUPS = [["tokens", "Marker"], ["hostiles", "Figuren"], ["heroes", "Helden"], ["spaces", "Felder"], ["other", "Sonstiges"]];
+  var KIT_GROUPS = [["tokens", "Tokens"], ["hostiles", "Figures"], ["heroes", "Heroes"], ["spaces", "Spaces"], ["other", "Other"]];
   function kitBlock(b, slot) {
     var kit = b.kit || {};
     var ticks = load("kit", {});
@@ -724,10 +739,10 @@
       };
       return lab;
     };
-    var name = function (x) { return (showEnglish ? x.en : x.de) || x.en || x.de || ""; };
+    var name = function (x) { return x.en || x.de || ""; };
     var head = el("div", { className: "kit-head" });
     var count = el("span", { className: "count" });
-    head.append(el("span", { className: "tag", textContent: "Material & Aufbau" }), count);
+    head.append(el("span", { className: "tag", textContent: "Components & Setup" }), count);
     box.append(head);
     var tiles = Array.isArray(kit.tiles) ? kit.tiles : [];
     if (tiles.length) {
@@ -744,12 +759,12 @@
       box.append(el("h3", { textContent: g[1] }));
       list.forEach(function (x, i) {
         var text = (x.n > 1 ? x.n + "× " : "") + name(x);
-        box.append(line(g[0] + i, [el("span", {}, [text].concat(x.on ? [" ", el("span", { className: "on-tile", textContent: "auf " + x.on })] : []))]));
+        box.append(line(g[0] + i, [el("span", {}, [text].concat(x.on ? [" ", el("span", { className: "on-tile", textContent: "on " + x.on })] : []))]));
       });
     });
     count.textContent = got + " / " + total;
     var tickedNow = Object.keys(mine).length;
-    if (tickedNow) box.append(button("Haken zurücksetzen", function () {
+    if (tickedNow) box.append(button("Clear ticks", function () {
       var all = load("kit", {}); delete all[slot]; save("kit", all); render();
     }, "link"));
     return box;
@@ -766,10 +781,10 @@
   function copyRow(getBlocks) {
     var status = el("span", { className: "meta" });
     return row([
-      button("Text kopieren", function () {
-        var fail = function () { status.textContent = "Kopieren nicht möglich."; };
+      button("Copy text", function () {
+        var fail = function () { status.textContent = "Copying is not possible."; };
         if (!navigator.clipboard) { fail(); return; }
-        navigator.clipboard.writeText(plain(getBlocks())).then(function () { status.textContent = "Kopiert."; }, fail);
+        navigator.clipboard.writeText(plain(getBlocks())).then(function () { status.textContent = "Copied."; }, fail);
       }),
       status
     ]);
@@ -920,7 +935,7 @@
       var done = 0, loops = 0;
       return jobs.reduce(function (chain, job) {
         return chain.then(function () {
-          if (status) status.textContent = "Speichere " + (done + loops + 1) + " von " + jobs.length + " …";
+          if (status) status.textContent = "Saving " + (done + loops + 1) + " of " + jobs.length + " …";
           return job.blob().then(function (blob) {
             return Store.put("audio", job.slot, { blob: blob, name: job.name });
           }).then(function () { if (job.loop) loops++; else done++; }, function () { failed++; });
@@ -1055,13 +1070,13 @@
           var control = ambienceFor(voice, cues, meta);
           var shown = el("output", { textContent: Math.round(ambienceLevel() * 100) + " %" });
           var slider = el("input", { type: "range", min: 0, max: 100, step: 5, value: String(Math.round(ambienceLevel() * 100)),
-            ariaLabel: "Lautstärke Hintergrund" });
+            ariaLabel: "Background volume" });
           slider.oninput = function () {
             save("ambience", Number(slider.value) / 100);
             shown.textContent = slider.value + " %";
             control.setLevel();
           };
-          box.append(el("label", { className: "field ambience" }, [el("span", { textContent: "Hintergrund" }), slider, shown]));
+          box.append(el("label", { className: "field ambience" }, [el("span", { textContent: "Background" }), slider, shown]));
         } catch (e) { /* the voice plays alone */ }
       }, function () {});
     return box;
@@ -1072,32 +1087,32 @@
     var box = el("div", { className: "row audio" });
     function attach(file) {
       if (!/^audio\//.test(file.type) && !audioType(file.name)) {
-        tell("Das ist keine Audiodatei.");
+        tell("That is not an audio file.");
         return;
       }
       Store.put("audio", slot, { blob: new Blob([file], { type: file.type || audioType(file.name) || "audio/mpeg" }), name: file.name })
-        .then(render, function () { tell("Die Datei konnte nicht gespeichert werden."); });
+        .then(render, function () { tell("The file could not be saved."); });
     }
     Store.get("audio", slot).then(function (saved) {
-      if (!saved) { box.append(filePicker("Audio anhängen", AUDIO_ACCEPT, attach)); return; }
+      if (!saved) { box.append(filePicker("Attach audio", AUDIO_ACCEPT, attach)); return; }
       box.append(
         el("span", { className: "meta", textContent: "Audio: " + saved.name }),
-        filePicker("Ersetzen", AUDIO_ACCEPT, attach),
-        button("Entfernen", function () {
-          ask("Audio entfernen?", "Entfernen", function () { Store.remove("audio", slot).then(render); });
+        filePicker("Replace", AUDIO_ACCEPT, attach),
+        button("Remove", function () {
+          ask("Remove the audio?", "Remove", function () { Store.remove("audio", slot).then(render); });
         })
       );
-    }, function () { box.textContent = "Audio ist hier nicht verfügbar."; });
+    }, function () { box.textContent = "Audio is not available here."; });
     return box;
   }
 
   function entryScreen(view, id) {
     var entry = entries.get(id.toLowerCase());
-    if (!entry) { setTitle("Kein Eintrag"); view.append(el("p", { textContent: "Kein Eintrag." })); return; }
+    if (!entry) { setTitle("No entry"); view.append(el("p", { textContent: "No entry." })); return; }
     // A reload or a typed address must not reveal a secret by itself.
     if (SECRET_KINDS[entry.kind] && revealed !== entry.id) {
-      setTitle("Verdeckt");
-      view.append(card([el("p", { textContent: "Verdeckter Eintrag." }), button("Aufdecken", function () {
+      setTitle("Hidden");
+      view.append(card([el("p", { textContent: "Hidden entry." }), button("Reveal", function () {
         revealed = entry.id; render();
       }, "primary wide")]));
       return;
@@ -1107,18 +1122,19 @@
     save("read", read);
     remember(entry);
 
-    var kind = KIND_LABELS[entry.kind] || "Eintrag";
+    var kind = KIND_LABELS[entry.kind] || "Entry";
     setTitle(kind);
     view.append(el("div", { className: "entry-head" }, [
-      el("div", { className: "kicker", textContent: kind + (entry.page ? " · S. " + entry.page : "") }),
-      button(showEnglish ? "Deutsch" : "EN", function () { showEnglish = !showEnglish; render(); }, "lang")
+      el("div", { className: "kicker", textContent: kind + (entry.page ? " · p. " + entry.page : "") }),
+      // the switch turns only the story; shown where there is story to turn
+      hasStory(entry) ? button(showEnglish ? "DE" : "EN", function () { showEnglish = !showEnglish; render(); }, "lang") : null
     ]), el("h1", { textContent: entry.title || entry.id }), audioPlayer(entry.id.toLowerCase()));
     renderBlocks(view, entry.blocks, entry.id.toLowerCase());
 
     (entry.parts || []).forEach(function (part, i) {
       var box = el("div", { className: "part" });
-      var label = part.label || "Ergebnis " + (i + 1);
-      box.append(button(label + " anzeigen", function () {
+      var label = part.label || "Result " + (i + 1);
+      box.append(button("Show: " + label, function () {
         // an opened result counts as read: it may name a new encounter
         var seen = load("read", {});
         seen[entry.id.toLowerCase() + "#" + (part.id || i + 1)] = true;
@@ -1136,7 +1152,7 @@
     var m = entry.id.match(/^(.+)-(intro|setup|end|enc-[IV]+|int-[IV]+|ending)$/i);
     var q = m && quests.find(function (x) { return x.id.toLowerCase() === m[1].toLowerCase(); });
     if (q) {
-      var nextOf = { intro: ["setup", "Weiter: Aufbau"], setup: ["end", "Weiter: Questende"] }[m[2].toLowerCase()];
+      var nextOf = { intro: ["setup", "Next: Setup"], setup: ["end", "Next: Quest End"] }[m[2].toLowerCase()];
       var way = el("div", { className: "stack" });
       if (nextOf) { var nb = entryButton(nextOf[1], q.id + "-" + nextOf[0]); nb.className += " primary wide"; way.append(nb); }
       way.append(button("‹ " + q.label, function () { openQuest(q.id); }, "wide"));
@@ -1183,21 +1199,21 @@
     c.fate.slice().sort().forEach(function (token) {
       var parts = token.split(":"), colour = parts[1] || "";
       // the token is drawn in its colour, so the button shows the letter only
-      var label = parts[0] + (colour ? " (" + colour + ")" : " (Farbe?)");
+      var label = parts[0] + (colour ? " (" + colourName(colour) + ")" : " (colour?)");
       var b = button(colour ? parts[0] : label, function () {
-        ask("Schicksal " + label + " abgeben?", "Abgeben", function () {
+        ask("Give back Fate " + label + "?", "Give back", function () {
           change(function (x) { x.fate = x.fate.filter(function (f) { return f !== token; }); });
           render();
         });
       }, "token " + (colour ? "c-" + colour.replace("ü", "ue") : "c-none"));
-      b.ariaLabel = "Schicksal " + label;
+      b.ariaLabel = "Fate " + label;
       held.append(b);
     });
     var pick = el("div");
     var colours = row(FATE_COLOURS.map(function (colour) {
-      return button("+ " + colour, function () {
+      return button("+ " + colourName(colour), function () {
         pick.textContent = "";
-        pick.append(el("p", { className: "meta", textContent: "Buchstabe für " + colour + ":" }), row(FATE.map(function (letter) {
+        pick.append(el("p", { className: "meta", textContent: "Letter for " + colourName(colour) + ":" }), row(FATE.map(function (letter) {
           var token = letter + ":" + colour;
           var b = button(letter, function () {
             change(function (x) { if (x.fate.indexOf(token) < 0) x.fate.push(token); });
@@ -1215,42 +1231,42 @@
      position by hand (the book stays the source of truth). */
   function pathSheet(view) {
     var s = pathState();
-    view.append(heading("Weg"));
-    var reset = row([button("Weg ganz zurücksetzen", function () {
-      ask("Den ganzen Weg löschen? Schicksalsmarker, Gruppe und Notizen bleiben.", "Löschen", function () {
+    view.append(heading("Path"));
+    var reset = row([button("Reset the whole path", function () {
+      ask("Delete the whole path? Fate tokens, party and notes stay.", "Delete", function () {
         savePath({ steps: [], done: false }); render();
       });
     }, "small")]);
     if (foreign(s)) {
-      view.append(el("p", { className: "meta", textContent: "Der gespeicherte Weg gehört zu anderen Inhalten als den geladenen." }),
-        row([button("Spielstand exportieren", exportSave)]), reset);
+      view.append(el("p", { className: "meta", textContent: "The saved path belongs to other content than the one loaded." }),
+        row([button("Export save", exportSave)]), reset);
       return;
     }
-    if (!s.steps.length) view.append(el("p", { className: "meta", textContent: "Noch nicht begonnen." }));
+    if (!s.steps.length) view.append(el("p", { className: "meta", textContent: "Not started yet." }));
     var list = el("ol", { className: "history" });
     s.steps.forEach(function (step, i) {
       var last = i === s.steps.length - 1;
       var bits = [nodeTitle(step.node), pageNote(step.node)];
-      if (step.revisit) bits.push("Rückkehr");
-      if (step.manual) bits.push("von Hand gesetzt");
-      if (last) bits.push(s.done ? "erledigt" : "jetzt");
+      if (step.revisit) bits.push("return");
+      if (step.manual) bits.push("set by hand");
+      if (last) bits.push(s.done ? "done" : "now");
       list.append(el("li", { textContent: bits.filter(Boolean).join(" · ") }));
     });
     view.append(list);
     var ids = Object.keys(path.nodes).sort(function (a, b) {
       return (path.nodes[a].page || 0) - (path.nodes[b].page || 0);
     });
-    var target = select([["", "Schritt wählen…"]].concat(ids.map(function (id) {
+    var target = select([["", "Choose a step…"]].concat(ids.map(function (id) {
       return [id, pageNote(id) + " · " + nodeTitle(id)];
     })), "", function () {});
-    var manual = el("details", {}, [el("summary", { textContent: "Notfall: Position von Hand setzen" })]);
-    view.append(row([button("Letzten Schritt zurücknehmen", undoStep)]), manual);
+    var manual = el("details", {}, [el("summary", { textContent: "Emergency: set the position by hand" })]);
+    view.append(row([button("Undo last step", undoStep)]), manual);
     // the list names every step of the book, so it stays folded away
     manual.append(
-      el("p", { className: "meta", textContent: "Falls App und Spiel auseinanderlaufen. Die bisherigen Schritte bleiben." }),
-      row([target, button("Hierhin setzen", function () {
+      el("p", { className: "meta", textContent: "In case the app and the game drift apart. The steps so far stay." }),
+      row([target, button("Set it here", function () {
         if (!target.value) return;
-        ask("Position auf „" + nodeTitle(target.value) + "“ setzen?", "Setzen", function () {
+        ask("Set the position to “" + nodeTitle(target.value) + "”?", "Set", function () {
           var st = pathState(), cur = current(st);
           var step = { node: target.value, events: 0, ticks: 0, manual: true, at: new Date().toISOString() };
           // undo restores the step left behind exactly; an unfinished quest stays open
@@ -1271,33 +1287,33 @@
     var pathField = el("input", { type: "text", value: c.path });
     pathField.oninput = function () { set("path")(pathField.value); };
 
-    setTitle("Kampagnenbogen");
-    view.append(el("h1", { textContent: "Kampagnenbogen" }));
+    setTitle("Campaign Sheet");
+    view.append(el("h1", { textContent: "Campaign Sheet" }));
     var sheet = card([]);
     view.append(sheet);
     // without a path (old data) the sheet keeps its hand-entered fields
     if (!path) {
       sheet.append(
-        field("Akt", select([["", "–"]].concat(ARCS.map(function (a) { return [a, "Akt " + a]; })), c.arc, set("arc"))),
-        field("Weg", pathField),
-        field("Aktuelle Quest", select([["", "–"]].concat(quests.map(function (q) {
+        field("Arc", select([["", "–"]].concat(ARCS.map(function (a) { return [a, "Arc " + a]; })), c.arc, set("arc"))),
+        field("Path", pathField),
+        field("Current quest", select([["", "–"]].concat(quests.map(function (q) {
           return [q.id, q.act + ", " + q.label];
         })), c.current, set("current"))));
     }
     sheet.append(
-      field("Mondscheibe (" + LAST_DAY + " Tage)", stepper(c.tick, LAST_TICK, set("tick"), 0, dialText)),
-      el("p", { className: "meta", textContent: "Wird gestellt, wenn das Buch es sagt (Tag 1, Morgengrauen). " +
-        "Dann + nach jeder Quest, jedem Ereignis und jeder Rast." }),
-      field("Heldenstufe", stepper(c.level, 99, set("level"))));
+      field("Moon Dial (" + LAST_DAY + " days)", stepper(c.tick, LAST_TICK, set("tick"), 0, dialText)),
+      el("p", { className: "meta", textContent: "Set it when the book says so (Day 1, Dawn). " +
+        "Then + after every Quest, Event and Rest." }),
+      field("Hero level", stepper(c.level, 99, set("level"))));
 
-    view.append(heading("Schicksalsmarker der Gruppe"));
+    view.append(heading("Party Fate tokens"));
     var fate = card([]);
     view.append(fate);
     fateSheet(fate, c);
 
     // items and upgrades stay on the heroes' cards and in the box, not here
-    view.append(heading("Helden in der Gruppe"),
-      el("p", { className: "meta", textContent: "Textzeilen anderer Helden werden ausgeblendet." }));
+    view.append(heading("Heroes in the party"),
+      el("p", { className: "meta", textContent: "Lines of other heroes are hidden." }));
     var heroes = card([]);
     view.append(heroes);
     var party = load("party", HEROES).slice();
@@ -1310,11 +1326,11 @@
       heroes.append(el("label", { className: "hero" }, [cb, " " + hero]));
     });
 
-    view.append(heading("Notizen"), textArea(c.notes, "Notizen", set("notes")));
+    view.append(heading("Notes"), textArea(c.notes, "Notes", set("notes")));
 
     if (path) pathSheet(view);
     else {
-      view.append(heading("Beendete Quests"));
+      view.append(heading("Finished quests"));
       quests.forEach(function (q) {
         var cb = el("input", { type: "checkbox", checked: c.done.indexOf(q.id) >= 0 });
         cb.onchange = function () { change(function (x) { x.done = toggle(x.done, q.id, cb.checked); }); };
@@ -1322,8 +1338,8 @@
       });
     }
 
-    view.append(heading("Gelesen-Markierungen"),
-      button("Alle zurücksetzen", function () { save("read", {}); render(); }));
+    view.append(heading("Read marks"),
+      button("Reset all", function () { save("read", {}); render(); }));
   }
 
   /* Accepts a .json pack, or the same wrapped in QuestData.add(...); as the
@@ -1393,15 +1409,15 @@
     file.text().then(function (text) {
       var data;
       try { data = parsePack(text); }
-      catch (e) { tell("Keine gültige Inhaltsdatei. Nichts geändert."); return; }
+      catch (e) { tell("Not a valid content file. Nothing changed."); return; }
       var count = clashes(file.name, data);
-      if (count) { tell(count + " Kennungen sind schon vergeben. Nichts geändert."); return; }
+      if (count) { tell(count + " ids are already taken. Nothing changed."); return; }
       return Store.put("packs", file.name, data).then(loadPacks).then(function () {
         render();
-        tell("Importiert: " + data.quests.length + " Quests, " + Object.keys(data.entries).length + " Einträge" +
-          (data.path ? ", Kampagnenweg." : "."));
+        tell("Imported: " + data.quests.length + " quests, " + Object.keys(data.entries).length + " entries" +
+          (data.path ? ", campaign path." : "."));
       });
-    }).catch(function () { tell("Die Datei konnte nicht gespeichert werden."); });
+    }).catch(function () { tell("The file could not be saved."); });
   }
 
   function loadPacks() {
@@ -1416,7 +1432,7 @@
     var state = { app: "quest-companion", version: 3, exported: new Date().toISOString(),
       party: load("party", HEROES), read: load("read", {}), campaign: campaign(), path: pathState() };
     var url = URL.createObjectURL(new Blob([JSON.stringify(state, null, 1)], { type: "application/json" }));
-    var link = el("a", { href: url, download: "spielstand-" + state.exported.slice(0, 10) + ".json" });
+    var link = el("a", { href: url, download: "save-" + state.exported.slice(0, 10) + ".json" });
     document.body.append(link);
     link.click();
     link.remove();
@@ -1431,11 +1447,11 @@
       var newPath = s && s.version >= 3 ? cleanPath(s.path) : null;
       if (!s || s.app !== "quest-companion" || [1, 2, 3].indexOf(s.version) < 0 || !Array.isArray(s.party) ||
           !s.read || typeof s.read !== "object" || Array.isArray(s.read) || (s.version >= 3 && !newPath)) {
-        tell("Kein gültiger Spielstand. Nichts geändert.");
+        tell("Not a valid save. Nothing changed.");
         return;
       }
-      ask("Aktuellen Spielstand mit dem vom " + String(s.exported).slice(0, 10) + " überschreiben?",
-        "Überschreiben", function () {
+      ask("Overwrite the current save with the one from " + String(s.exported).slice(0, 10) + "?",
+        "Overwrite", function () {
           save("party", s.party.filter(function (h) { return HEROES.indexOf(h) >= 0; }));
           save("read", s.read);
           // a version 1 file has no campaign sheet: keep the one on this device
@@ -1443,82 +1459,82 @@
           // only version 3 carries the path; an older file keeps this device's path
           if (newPath) save("path", newPath);
           render();
-          tell("Spielstand geladen.");
+          tell("Save loaded.");
         });
-    }).catch(function () { tell("Die Datei konnte nicht gelesen werden. Nichts geändert."); });
+    }).catch(function () { tell("The file could not be read. Nothing changed."); });
   }
 
   function dataScreen(view) {
-    setTitle("Daten");
-    view.append(el("h1", { textContent: "Daten" }));
-    var legend = [heading("Farben im Text"), el("div", { className: "legend" }, [
-      ["Erzählung", "--c-story"], ["Aufbau", "--c-setup"], ["Regel", "--c-rules"], ["Bedingung", "--c-cond"],
-      ["Ergebnis", "--c-result"], ["Wendung", "--c-twist"], ["Heldenzeile", "--c-hero"], ["Hinweis", "--c-hint"],
-      ["* Unsere Anmerkung", "--c-flag"]
+    setTitle("Data");
+    view.append(el("h1", { textContent: "Data" }));
+    var legend = [heading("Colours in the text"), el("div", { className: "legend" }, [
+      ["Story", "--c-story"], ["Setup", "--c-setup"], ["Rule", "--c-rules"], ["Condition", "--c-cond"],
+      ["Result", "--c-result"], ["Twist", "--c-twist"], ["Hero line", "--c-hero"], ["Hint", "--c-hint"],
+      ["* Our note", "--c-flag"]
     ].map(function (x) { return el("span", { textContent: x[0], style: "border-color:var(" + x[1] + ")" }); }))];
-    view.append(heading("Inhalte"));
+    view.append(heading("Contents"));
     view.append(el("p", { className: "meta", textContent: packs.length ?
-      "Die Test-Quest ist ausgeblendet, solange Inhalte importiert sind." : "Nur die Test-Quest. Noch nichts importiert." }));
+      "The test quest is hidden while content is imported." : "Only the test quest. Nothing imported yet." }));
     packs.forEach(function (pack) {
       view.append(row([
-        el("span", { textContent: pack.name + " (" + Object.keys(pack.data.entries).length + " Einträge)" }),
-        button("Entfernen", function () {
-          ask("Inhalt " + pack.name + " entfernen?", "Entfernen", function () {
+        el("span", { textContent: pack.name + " (" + Object.keys(pack.data.entries).length + " entries)" }),
+        button("Remove", function () {
+          ask("Remove content " + pack.name + "?", "Remove", function () {
             Store.remove("packs", pack.name).then(loadPacks).then(render);
           });
         })
       ]));
     });
-    var actions = [filePicker("Inhaltsdatei importieren", "", importPack)];
+    var actions = [filePicker("Import content file", "", importPack)];
     // a bundle repeats ids of single packs, so it needs a clean slate
-    if (packs.length > 1) actions.push(button("Alle Inhalte entfernen", function () {
-      ask("Alle " + packs.length + " Inhaltsdateien entfernen? Spielstand und Audio bleiben.", "Entfernen", function () {
+    if (packs.length > 1) actions.push(button("Remove all contents", function () {
+      ask("Remove all " + packs.length + " content files? Save and audio stay.", "Remove", function () {
         Promise.all(packs.map(function (p) { return Store.remove("packs", p.name); })).then(loadPacks).then(render);
       });
     }));
     view.append(row(actions));
 
-    view.append(heading("Spielstand"), row([
-      button("Exportieren", exportSave),
-      filePicker("Importieren", "", importSave)
+    view.append(heading("Save"), row([
+      button("Export", exportSave),
+      filePicker("Import", "", importSave)
     ]));
 
     // the voice-over arrives in batches: loose files or one zip, named by entry
     var audio = el("p", { className: "meta" });
     var audioStatus = el("p", { className: "meta" });
-    var audioActions = row([filePicker("Audio importieren", AUDIO_ACCEPT, function (files) {
-      audioStatus.textContent = "Lese Dateien …";
+    var audioActions = row([filePicker("Import audio", AUDIO_ACCEPT, function (files) {
+      audioStatus.textContent = "Reading files …";
       importAudio(files, audioStatus).then(function (r) {
         render();
-        tell(r.saved + " Audiodateien gespeichert." +
-          (r.loops ? " " + r.loops + " Hintergrundschleifen." : "") +
-          (r.cues ? " Hintergrund-Zuordnung aktualisiert." : "") +
-          (r.unknown.length ? " " + r.unknown.length + " passen zu keinem Eintrag und wurden übersprungen." : "") +
-          (r.failed ? " " + r.failed + " konnten nicht gelesen werden." : ""));
-      }, function () { audioStatus.textContent = ""; tell("Die Dateien konnten nicht gelesen werden. Nichts geändert."); });
+        tell(r.saved + " audio files saved." +
+          (r.loops ? " " + r.loops + " background loops." : "") +
+          (r.cues ? " Background timing updated." : "") +
+          (r.unknown.length ? " " + r.unknown.length + " match no entry and were skipped." : "") +
+          (r.failed ? " " + r.failed + " could not be read." : ""));
+      }, function () { audioStatus.textContent = ""; tell("The files could not be read. Nothing changed."); });
     }, true)]);
-    view.append(heading("Vertonung"), audio, audioActions, audioStatus);
+    view.append(heading("Voice-over"), audio, audioActions, audioStatus);
     var storage = el("p", { className: "meta" });
-    view.append(heading("Speicher"), storage);
+    view.append(heading("Storage"), storage);
     legend.forEach(function (n) { view.append(n); });
     Store.keys("audio").then(function (keys) {
       var slots = audioSlots(), have = new Set(keys);
       var voiced = slots.told.filter(function (s) { return have.has(s); }).length;
       var voice = keys.filter(function (k) { return !isAmbienceKey(k); }).length;
       var loops = keys.filter(function (k) { return String(k).indexOf("ambience:") === 0; }).length;
-      audio.textContent = "Vertont: " + voiced + " von " + slots.told.length + " Erzähltexten (" + voice +
-        " Audiodateien" + (loops ? ", " + loops + " Hintergrundschleifen" : "") +
-        "). Nicht im Spielstand enthalten: Originale aufbewahren.";
-      if (keys.length) audioActions.append(button("Alles Audio entfernen", function () {
-        ask("Alle " + keys.length + " Audiodateien entfernen?", "Entfernen", function () {
+      audio.textContent = "Voiced: " + voiced + " of " + slots.told.length + " story texts (" + voice +
+        " audio files" + (loops ? ", " + loops + " background loops" : "") +
+        "). Not part of the save: keep the originals.";
+      if (keys.length) audioActions.append(button("Remove all audio", function () {
+        ask("Remove all " + keys.length + " audio files?", "Remove", function () {
           Promise.all(keys.map(function (k) { return Store.remove("audio", k); })).then(render);
         });
       }));
-    }, function () { audio.textContent = "Audio ist hier nicht verfügbar."; });
+    }, function () { audio.textContent = "Audio is not available here."; });
     if (navigator.storage && navigator.storage.persisted) {
       navigator.storage.persisted().then(function (yes) {
-        storage.textContent = yes ? "Dauerhafter Speicher: ja." :
-          "Dauerhafter Speicher: nicht zugesagt. App zum Startbildschirm hinzufügen und Spielstand exportieren.";
+        storage.textContent = yes ? "Persistent storage: yes." :
+          "Persistent storage: not granted. Add the app to the home screen and export the save.";
       });
     }
   }
@@ -1540,7 +1556,7 @@
     else home(view);
     var back = document.getElementById("back");
     if (back) back.style.visibility = m[1] ? "visible" : "hidden";
-    // the tab of the screen in front; quests and entries belong to "Jetzt"
+    // the tab of the screen in front; quests and entries belong to "Now"
     var tab = { code: "code", campaign: "campaign", data: "data" }[m[1]] || "";
     var links = document.querySelectorAll ? document.querySelectorAll("#tabs a") : [];
     Array.prototype.forEach.call(links, function (a) { a.className = a.getAttribute("data-tab") === tab ? "on" : ""; });
@@ -1559,7 +1575,7 @@
       loadPacks().catch(function () {
         rebuild();
         document.getElementById("errors").append(
-          el("p", { textContent: "Speicher nicht verfügbar: importierte Inhalte fehlen." }));
+          el("p", { textContent: "Storage not available: imported content is missing." }));
       }).then(render);
       if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
         navigator.serviceWorker.register("sw.js");
