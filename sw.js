@@ -2,7 +2,7 @@
    needs no version bump; offline (or on a stalled network) the copy answers.
    Imported content and mp3s live in IndexedDB and are not touched here. */
 var CACHE = "quest-shell";
-var FILES = ["./", "index.html", "style.css", "store.js", "app.js", "data/test.js",
+var FILES = ["./", "index.html", "style.css", "store.js", "rules.js", "app.js", "data/test.js",
   "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", function (event) {

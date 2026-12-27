@@ -45,6 +45,9 @@
   var STORY = { lore: true, hero: true, result: true };
   var showEnglish = false;
   var revealed = null; // entry confirmed or navigated to in this page session
+  /* The rules base (Rules tab): from the imported content file, searched in
+     both languages by rules.js. English by default, as in the book. */
+  var rules = null, rulesIdx = null, rulesQuery = "", rulesLinks = {};
 
   window.QuestData = {
     add: function (data) { builtIn.push(data); }
@@ -57,9 +60,10 @@
   }
 
   function rebuild() {
-    quests = []; chapters = []; entries = new Map(); problems = []; path = null;
+    quests = []; chapters = []; entries = new Map(); problems = []; path = null; rules = null;
     sources().forEach(function (data) {
       if (data.path) path = data.path;
+      if (data.rules) rules = data.rules;
       [[quests, data.quests, "Quest"], [chapters, data.chapters, "Chapter"]].forEach(function (set) {
         (set[1] || []).forEach(function (item) {
           if (set[0].some(function (x) { return x.id === item.id; })) problems.push("Twice: " + set[2] + " " + item.id);
@@ -76,6 +80,8 @@
     var byOrder = function (a, b) { return (a.order || 9999) - (b.order || 9999); };
     quests.sort(byOrder); chapters.sort(byOrder);
     findReveals();
+    rulesIdx = rules && window.QuestRules ? QuestRules.index(rules) : null;
+    rulesLinks = {};
     var errors = document.getElementById("errors");
     errors.textContent = "";
     if (!quests.length) problems.push("No data loaded.");
@@ -289,6 +295,104 @@
     var list = load("recent", []).filter(function (id) { return id !== entry.id; });
     list.unshift(entry.id);
     save("recent", list.slice(0, 12));
+  }
+
+  /* ---- Rules base --------------------------------------------------------
+     Search over the whole Rulebook in both languages; a section opens on
+     its own screen. The language switch here turns the rules only. */
+  function rulesLang() { return load("rulesLang", "en") === "de" ? "de" : "en"; }
+  function langSwitch() {
+    var other = rulesLang() === "en" ? "de" : "en";
+    return button(other.toUpperCase(), function () { save("rulesLang", other); render(); }, "small lang");
+  }
+  function pieces(node, parts) {
+    parts.forEach(function (part) { node.append(part[1] ? el("mark", { textContent: part[0] }) : part[0]); });
+    return node;
+  }
+  function marked(node, text, query) { return pieces(node, QuestRules.marks(text, query)); }
+  function sectionPlace(s, lang) {
+    var ch = (rules.chapters || [])[s.ch];
+    return (ch ? (ch[lang] || ch.en) + " · " : "") + "p. " + s.page;
+  }
+  function rulesScreen(view, arg) {
+    setTitle("Rules");
+    if (!rulesIdx) {
+      view.append(el("h1", { textContent: "Rules" }), card([el("p", { className: "meta",
+        textContent: "No rules yet: import the content file under Data." })]));
+      return;
+    }
+    if (arg) { ruleSection(view, arg); return; }
+    var lang = rulesLang();
+    var input = el("input", { type: "search", value: rulesQuery, placeholder: lang === "de" ? "Suchen: z. B. bluten, Sichtlinie" : "Search: e.g. bleeding, line of sight",
+      autocomplete: "off", spellcheck: false, ariaLabel: "Search the rules" });
+    var list = el("div", { className: "rules-list" });
+    var show = function () {
+      list.textContent = "";
+      var query = rulesQuery.trim();
+      if (!query) { list.append(rulesBrowse(lang)); return; }
+      var found = QuestRules.search(rulesIdx, query);
+      if (!found.results.length) { list.append(el("p", { className: "meta", textContent: "Nothing found." })); return; }
+      if (found.partial) list.append(el("p", { className: "meta", textContent: "No section has all the words; these have some." }));
+      found.results.slice(0, 40).forEach(function (r) {
+        var s = r.section;
+        list.append(el("a", { className: "rule-hit", href: "#rules/" + encodeURIComponent(s.id) }, [
+          marked(el("b"), s[lang] || s.en, query),
+          el("span", { className: "meta", textContent: sectionPlace(s, lang) }),
+          pieces(el("p"), QuestRules.snippet(s, query, lang))
+        ]));
+      });
+      if (found.results.length > 40) list.append(el("p", { className: "meta", textContent: (found.results.length - 40) + " more: add a word." }));
+    };
+    input.addEventListener("input", function () { rulesQuery = input.value; show(); });
+    view.append(el("div", { className: "rules-head" }, [el("h1", { textContent: lang === "de" ? "Regeln" : "Rules" }), langSwitch()]),
+      el("form", { className: "code search", onsubmit: function (ev) { ev.preventDefault(); if (input.blur) input.blur(); } }, [input]),
+      list);
+    show();
+  }
+  /* no query: the chapters, each opening to its sections */
+  function rulesBrowse(lang) {
+    var box = el("div", { className: "chapters" });
+    (rules.chapters || []).forEach(function (ch, n) {
+      var mine = rules.sections.filter(function (s) { return s.ch === n; });
+      if (!mine.length) return;
+      box.append(el("details", {}, [
+        el("summary", {}, [ch[lang] || ch.en, el("span", { className: "meta", textContent: " · " + mine.length })]),
+        el("div", { className: "nav" }, mine.map(function (s) {
+          return el("a", { href: "#rules/" + encodeURIComponent(s.id), textContent: s[lang] || s.en });
+        }))
+      ]));
+    });
+    return box;
+  }
+  function ruleSection(view, id) {
+    var s = rulesIdx.byId[id];
+    if (!s) { view.append(card([el("p", { textContent: "No such rule." })])); return; }
+    var lang = rulesLang(), other = lang === "en" ? "de" : "en";
+    if (!rulesLinks[lang]) rulesLinks[lang] = QuestRules.linker(rulesIdx, lang);
+    var used = {};
+    setTitle(s[lang] || s.en);
+    view.append(el("p", { className: "kicker", textContent: sectionPlace(s, lang) }),
+      el("div", { className: "rules-head" }, [marked(el("h1"), s[lang] || s.en, rulesQuery), langSwitch()]));
+    if (s[other] && s[other] !== s[lang]) view.append(el("p", { className: "meta", textContent: s[other] }));
+    var text = el("div", { className: "rule-text", lang: lang });
+    s.body.forEach(function (b) {
+      var p = el("p");
+      QuestRules.links(b[lang] || b.en, rulesLinks[lang], used, s.id).forEach(function (part) {
+        if (part[1]) {
+          var target = part[1];
+          p.append(button(part[0], function () { location.hash = "rules/" + encodeURIComponent(target); }, "ref"));
+        } else marked(p, part[0], rulesQuery);
+      });
+      text.append(p);
+    });
+    view.append(text);
+    // the neighbours in book order, to read on
+    var at = rules.sections.indexOf(s);
+    var prev = rules.sections[at - 1], next = rules.sections[at + 1];
+    view.append(row([
+      prev ? button("‹ " + (prev[lang] || prev.en), function () { location.hash = "rules/" + encodeURIComponent(prev.id); }, "small") : null,
+      next ? button((next[lang] || next.en) + " ›", function () { location.hash = "rules/" + encodeURIComponent(next.id); }, "small") : null
+    ], "rule-steps"));
   }
 
   /* ---- Campaign path ----------------------------------------------------
@@ -1377,8 +1481,15 @@
           (n.revisit === undefined || (n.revisit && typeof n.revisit === "object" && opt(n.revisit.note)));
       });
     };
+    var okRules = function (r) {
+      return r && typeof r === "object" && Array.isArray(r.chapters) && Array.isArray(r.sections) &&
+        r.sections.every(function (x) {
+          return x && isText(x.id) && isText(x.en) && Number.isInteger(x.ch) && Array.isArray(x.body) &&
+            x.body.every(function (b) { return b && typeof b.en === "string"; });
+        });
+    };
     var ok = data && okList(data.quests) && (data.chapters === undefined || okList(data.chapters)) &&
-      (data.path === undefined || okPath(data.path)) &&
+      (data.path === undefined || okPath(data.path)) && (data.rules === undefined || okRules(data.rules)) &&
       data.entries && typeof data.entries === "object" &&
       Object.keys(data.entries).every(function (id) {
         var e = data.entries[id];
@@ -1397,7 +1508,7 @@
       return (d.quests || []).map(function (q) { return "q:" + q.id; })
         .concat((d.chapters || []).map(function (c) { return "c:" + c.id; }))
         .concat(Object.keys(d.entries || {}).map(function (id) { return "e:" + id.toLowerCase(); }))
-        .concat(d.path ? ["path"] : []);
+        .concat(d.path ? ["path"] : []).concat(d.rules ? ["rules"] : []);
     };
     var used = new Set();
     packs.filter(function (p) { return p.name !== name; }).map(function (p) { return p.data; })
@@ -1415,7 +1526,7 @@
       return Store.put("packs", file.name, data).then(loadPacks).then(function () {
         render();
         tell("Imported: " + data.quests.length + " quests, " + Object.keys(data.entries).length + " entries" +
-          (data.path ? ", campaign path." : "."));
+          (data.path ? ", campaign path" : "") + (data.rules ? ", rules" : "") + ".");
       });
     }).catch(function () { tell("The file could not be saved."); });
   }
@@ -1552,12 +1663,13 @@
     else if (m[1] === "e") entryScreen(view, arg);
     else if (m[1] === "code") codeScreen(view);
     else if (m[1] === "campaign") campaignScreen(view);
+    else if (m[1] === "rules") rulesScreen(view, arg);
     else if (m[1] === "data") dataScreen(view);
     else home(view);
     var back = document.getElementById("back");
     if (back) back.style.visibility = m[1] ? "visible" : "hidden";
     // the tab of the screen in front; quests and entries belong to "Now"
-    var tab = { code: "code", campaign: "campaign", data: "data" }[m[1]] || "";
+    var tab = { code: "code", rules: "rules", campaign: "campaign", data: "data" }[m[1]] || "";
     var links = document.querySelectorAll ? document.querySelectorAll("#tabs a") : [];
     Array.prototype.forEach.call(links, function (a) { a.className = a.getAttribute("data-tab") === tab ? "on" : ""; });
     window.scrollTo(0, 0);

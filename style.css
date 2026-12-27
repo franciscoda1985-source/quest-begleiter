@@ -190,3 +190,23 @@ dialog .row button:only-child { background:var(--surface2); border-color:var(--l
 /* legend */
 .legend { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
 .legend span { border-left:4px solid; padding:2px 8px; font-size:.85em; }
+
+/* ---- rules base ---- */
+.rules-head { display:flex; align-items:center; gap:10px; }
+.rules-head h1 { flex:1; }
+button.lang { min-width:52px; font-weight:600; color:var(--accent); border:1px solid var(--line); }
+form.search input { text-transform:none; letter-spacing:0; font-size:1.05em; }
+mark { background:color-mix(in srgb, var(--accent) 35%, transparent); color:inherit; border-radius:3px; padding:0 1px; }
+a.rule-hit { display:block; color:var(--fg); background:var(--surface); border:1px solid var(--line); border-radius:14px;
+  padding:10px 14px; margin:8px 0; }
+a.rule-hit b { display:block; font-size:1.02em; }
+a.rule-hit .meta { display:block; font-size:.78em; }
+a.rule-hit p { margin:6px 0 0; color:var(--c-story); font-size:.9em; line-height:1.45; }
+.chapters details { background:var(--surface); border:1px solid var(--line); border-radius:14px; margin:8px 0; }
+.chapters summary { padding:12px 14px; cursor:pointer; font-weight:600; }
+.chapters .nav { padding:0 14px 12px; gap:2px; }
+.chapters .nav a { display:block; padding:8px 0; border-top:1px solid var(--line); }
+.rule-text p { white-space:pre-line; margin:0 0 12px; }
+.rule-text button.ref { min-height:0; padding:0 6px; border-radius:8px; font-size:inherit; vertical-align:baseline; }
+.rule-steps { justify-content:space-between; }
+.rule-steps button { max-width:48%; text-align:left; }

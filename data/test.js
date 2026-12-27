@@ -98,10 +98,39 @@ QuestData.add({
      "de": "Tiles: 3B, 7A. Marker: Begegnung I (auf 3B), 2 Fässer. Helden starten auf (Eingang).",
      "en": "Tiles: 3B, 7A. Tokens: Encounter I (on 3B), 2 barrels. Heroes start on (Entrance).",
      "kit": {
-      "tiles": [{"code": "3B", "de": "Teichufer", "en": "Pond shore"}, {"code": "7A", "de": "", "en": ""}],
-      "tokens": [{"n": 1, "de": "Marker Begegnung I", "en": "Encounter I token", "on": "3B"},
-                 {"n": 2, "de": "Fass", "en": "Barrel", "on": "3B"}],
-      "heroes": [{"de": "Helden starten auf (Eingang)", "en": "Heroes start on (Entrance)", "on": "3B"}]
+      "tiles": [
+       {
+        "code": "3B",
+        "de": "Teichufer",
+        "en": "Pond shore"
+       },
+       {
+        "code": "7A",
+        "de": "",
+        "en": ""
+       }
+      ],
+      "tokens": [
+       {
+        "n": 1,
+        "de": "Marker Begegnung I",
+        "en": "Encounter I token",
+        "on": "3B"
+       },
+       {
+        "n": 2,
+        "de": "Fass",
+        "en": "Barrel",
+        "on": "3B"
+       }
+      ],
+      "heroes": [
+       {
+        "de": "Helden starten auf (Eingang)",
+        "en": "Heroes start on (Entrance)",
+        "on": "3B"
+       }
+      ]
      }
     },
     {
@@ -582,5 +611,68 @@ QuestData.add({
     "note": "Testende."
    }
   }
+ },
+ "rules": {
+  "version": 1,
+  "book": {
+   "en": "Test rules",
+   "de": "Testregeln"
+  },
+  "chapters": [
+   {
+    "en": "Test States",
+    "de": "Testzustände",
+    "page": 1
+   },
+   {
+    "en": "Test Movement",
+    "de": "Testbewegung",
+    "page": 2
+   }
+  ],
+  "sections": [
+   {
+    "id": "glimmering",
+    "ch": 0,
+    "en": "Glimmering",
+    "de": "Schimmernd",
+    "page": 1,
+    "kind": "entry",
+    "body": [
+     {
+      "en": "A Glimmering model glows. It loses Glimmering at the end of its turn.",
+      "de": "Ein schimmerndes Modell leuchtet. Es verliert Schimmernd am Ende seines Zuges."
+     }
+    ]
+   },
+   {
+    "id": "dizzy",
+    "ch": 0,
+    "en": "Dizzy",
+    "de": "Schwindlig",
+    "page": 1,
+    "kind": "entry",
+    "body": [
+     {
+      "en": "A Dizzy model halves its hops. A Glimmering model cannot be Dizzy.",
+      "de": "Ein schwindliges Modell halbiert seine Hüpfer. Ein Schimmernd-Modell kann nicht Schwindlig sein."
+     }
+    ]
+   },
+   {
+    "id": "hopping",
+    "ch": 1,
+    "en": "Hopping",
+    "de": "Hüpfen",
+    "page": 2,
+    "kind": "section",
+    "body": [
+     {
+      "en": "A model hops up to three squares.\n• Hops end on a free square.",
+      "de": "Ein Modell hüpft bis zu drei Felder weit.\n• Hüpfer enden auf einem freien Feld."
+     }
+    ]
+   }
+  ]
  }
 });
