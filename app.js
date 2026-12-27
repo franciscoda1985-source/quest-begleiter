@@ -39,14 +39,12 @@
   var SECRET_KINDS = { secret: true, ending: true, event: true };
   var path = null;    // the campaign path from an imported pack (or the test data)
   var REF = /\[\[([^\]]+)\]\]/;
-  /* The story (narration, hero lines, results) is German; rules, setup and
-     the app itself are English, as in the book. The switch on an entry turns
-     its story to English too. */
-  var STORY = { lore: true, hero: true, result: true };
-  var showEnglish = false;
+  /* The app itself (menus, labels, buttons) is English. The book's text,
+     story, rules, setup and hints alike, and the Rules tab follow one
+     language switch: German by default, kept across entries and visits. */
   var revealed = null; // entry confirmed or navigated to in this page session
   /* The rules base (Rules tab): from the imported content file, searched in
-     both languages by rules.js. English by default, as in the book. */
+     both languages by rules.js; shown in the language of the switch. */
   var rules = null, rulesIdx = null, rulesQuery = "", rulesLinks = {};
 
   window.QuestData = {
@@ -299,11 +297,13 @@
 
   /* ---- Rules base --------------------------------------------------------
      Search over the whole Rulebook in both languages; a section opens on
-     its own screen. The language switch here turns the rules only. */
-  function rulesLang() { return load("rulesLang", "en") === "de" ? "de" : "en"; }
-  function langSwitch() {
-    var other = rulesLang() === "en" ? "de" : "en";
-    return button(other.toUpperCase(), function () { save("rulesLang", other); render(); }, "small lang");
+     its own screen. */
+  function textLang() { return load("lang", "de") === "en" ? "en" : "de"; }
+  function rulesLang() { return textLang(); }
+  /* the one switch, shown on an entry and on the Rules screens */
+  function langSwitch(extra) {
+    var other = textLang() === "en" ? "de" : "en";
+    return button(other.toUpperCase(), function () { save("lang", other); render(); }, "lang" + (extra ? " " + extra : ""));
   }
   function pieces(node, parts) {
     parts.forEach(function (part) { node.append(part[1] ? el("mark", { textContent: part[0] }) : part[0]); });
@@ -323,7 +323,7 @@
     }
     if (arg) { ruleSection(view, arg); return; }
     var lang = rulesLang();
-    var input = el("input", { type: "search", value: rulesQuery, placeholder: lang === "de" ? "Suchen: z. B. bluten, Sichtlinie" : "Search: e.g. bleeding, line of sight",
+    var input = el("input", { type: "search", value: rulesQuery, placeholder: "Search: e.g. bleeding or bluten",
       autocomplete: "off", spellcheck: false, ariaLabel: "Search the rules" });
     var list = el("div", { className: "rules-list" });
     var show = function () {
@@ -344,7 +344,7 @@
       if (found.results.length > 40) list.append(el("p", { className: "meta", textContent: (found.results.length - 40) + " more: add a word." }));
     };
     input.addEventListener("input", function () { rulesQuery = input.value; show(); });
-    view.append(el("div", { className: "rules-head" }, [el("h1", { textContent: lang === "de" ? "Regeln" : "Rules" }), langSwitch()]),
+    view.append(el("div", { className: "rules-head" }, [el("h1", { textContent: "Rules" }), langSwitch("small")]),
       el("form", { className: "code search", onsubmit: function (ev) { ev.preventDefault(); if (input.blur) input.blur(); } }, [input]),
       list);
     show();
@@ -372,7 +372,7 @@
     var used = {};
     setTitle(s[lang] || s.en);
     view.append(el("p", { className: "kicker", textContent: sectionPlace(s, lang) }),
-      el("div", { className: "rules-head" }, [marked(el("h1"), s[lang] || s.en, rulesQuery), langSwitch()]));
+      el("div", { className: "rules-head" }, [marked(el("h1"), s[lang] || s.en, rulesQuery), langSwitch("small")]));
     if (s[other] && s[other] !== s[lang]) view.append(el("p", { className: "meta", textContent: s[other] }));
     var text = el("div", { className: "rule-text", lang: lang });
     s.body.forEach(function (b) {
@@ -783,16 +783,14 @@
     });
   }
 
-  function isStory(block) { return !!STORY[block.type || "lore"]; }
   function textOf(block) {
-    var english = !isStory(block) || showEnglish;
-    return (english ? block.en || block.de : block.de || block.en) || "";
+    return (textLang() === "en" ? block.en || block.de : block.de || block.en) || "";
   }
-  function hasStory(entry) {
-    var any = function (blocks) { return (blocks || []).some(function (b) { return isStory(b) && b.en && b.de; }); };
+  function hasBoth(entry) {
+    var any = function (blocks) { return (blocks || []).some(function (b) { return b.type !== "kit" && b.en && b.de; }); };
     return any(entry.blocks) || (entry.parts || []).some(function (p) { return any(p.blocks); });
   }
-  function langOf(block) { return !isStory(block) || showEnglish ? (block.en ? "en" : "de") : (block.de ? "de" : "en"); }
+  function langOf(block) { return textLang() === "en" ? (block.en ? "en" : "de") : (block.de ? "de" : "en"); }
   function inParty(block) {
     var party = load("party", HEROES);
     return !block.hero || party.indexOf(block.hero) >= 0;
@@ -1230,8 +1228,8 @@
     setTitle(kind);
     view.append(el("div", { className: "entry-head" }, [
       el("div", { className: "kicker", textContent: kind + (entry.page ? " · p. " + entry.page : "") }),
-      // the switch turns only the story; shown where there is story to turn
-      hasStory(entry) ? button(showEnglish ? "DE" : "EN", function () { showEnglish = !showEnglish; render(); }, "lang") : null
+      // the switch turns the book's text; shown where there is text in both
+      hasBoth(entry) ? langSwitch() : null
     ]), el("h1", { textContent: entry.title || entry.id }), audioPlayer(entry.id.toLowerCase()));
     renderBlocks(view, entry.blocks, entry.id.toLowerCase());
 
@@ -1678,7 +1676,7 @@
   window.QuestApp = {
     start: function () {
       document.getElementById("back").onclick = function () { history.back(); };
-      window.addEventListener("hashchange", function () { showEnglish = false; render(); });
+      window.addEventListener("hashchange", function () { render(); });
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
       // phones start Web Audio only from a tap: any tap once a loop was wanted
       if (document.addEventListener) ["touchend", "click"].forEach(function (type) {
