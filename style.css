@@ -210,3 +210,27 @@ a.rule-hit p { margin:6px 0 0; color:var(--c-story); font-size:.9em; line-height
 .rule-text button.ref { min-height:0; padding:0 6px; border-radius:8px; font-size:inherit; vertical-align:baseline; }
 .rule-steps { justify-content:space-between; }
 .rule-steps button { max-width:48%; text-align:left; }
+
+/* ---- way up and the path so far (Now) ---- */
+header #back { display:flex; align-items:center; gap:4px; max-width:62%; padding:4px 10px 4px 6px; font-size:1em; }
+header #back .chev { font-size:1.45em; line-height:1; }
+header #back .to { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:600; }
+header #title { text-align:right; }
+.journey { margin:18px 0 6px; }
+.trail-head { display:flex; align-items:baseline; justify-content:space-between; gap:10px; }
+.trail-head h2 { margin:0; }
+ol.trail { list-style:none; margin:6px 0; padding:0; }
+ol.trail li + li { border-top:1px solid var(--line); }
+ol.trail li button { width:100%; display:flex; align-items:center; gap:12px; text-align:left; background:none; border:none;
+  border-radius:0; padding:8px 2px; min-height:48px; color:var(--fg); }
+ol.trail li button:disabled { opacity:1; }
+ol.trail .mk { flex:none; width:24px; height:24px; border-radius:50%; display:grid; place-items:center; font-size:.8em;
+  background:var(--surface2); color:var(--dim); }
+ol.trail .txt { flex:1; min-width:0; }
+ol.trail .sub { display:block; color:var(--dim); font-size:.8em; }
+ol.trail li.q .mk { background:color-mix(in srgb, var(--c-result) 28%, var(--surface2)); color:var(--c-result); }
+ol.trail li.now .mk { background:var(--accent); color:var(--accent-fg); }
+ol.trail li.now button { font-weight:600; }
+ol.trail li.rd button { color:var(--dim); font-size:.92em; min-height:40px; }
+ol.trail li.rd .mk { width:8px; height:8px; margin:0 8px; }
+ol.trail.short li.old { display:none; }

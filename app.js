@@ -256,6 +256,39 @@
     return button(label, function () { open(id); }, read ? "read" : "");
   }
   function openQuest(id) { location.hash = "q/" + encodeURIComponent(id); }
+
+  /* ---- The way up --------------------------------------------------------
+     The arrow at the top goes one level up, not one step back: from a quest's
+     text to its quest, from a quest to Now. A text that belongs to no quest
+     (Secret Log, Event, chapter) goes up to the screen it was opened from. */
+  var base = null;     // {hash, label}: the last quest or tab screen shown
+  var up = null;       // where the arrow leads from the screen in front
+  var TAB_LABELS = { "": "Now", code: "Code", rules: "Rules", campaign: "Campaign", data: "Data" };
+  function questLabel(id) {
+    var q = quests.find(function (x) { return x.id === id; });
+    return q ? q.label : "Quest";
+  }
+  /* the quest a quest text belongs to ("q1-enc-II" -> q1), or null */
+  function questOf(entryId) {
+    var m = String(entryId).match(/^(.+)-(intro|setup|end|enc-[IV]+|int-[IV]+|ending)$/i);
+    return m ? quests.find(function (x) { return x.id.toLowerCase() === m[1].toLowerCase(); }) || null : null;
+  }
+  /* after a reload nothing was shown yet: the quest being played, else Now */
+  function defaultBase() {
+    var s = path ? pathState() : null;
+    var step = s && !foreign(s) ? current(s) : null, n = step ? pnode(step.node) : null;
+    if (n && n.kind === "quest" && !s.done) return { hash: "q/" + encodeURIComponent(n.quest), label: questLabel(n.quest) };
+    return { hash: "", label: "Now" };
+  }
+  function upFrom(kind, arg) {
+    if (kind === "e") {
+      var q = questOf(arg);
+      return q ? { hash: "q/" + encodeURIComponent(q.id), label: q.label } : base || defaultBase();
+    }
+    if (kind === "rules" && arg) return { hash: "rules", label: "Rules" };
+    return kind ? { hash: "", label: "Now" } : null;
+  }
+  function goUp() { if (up) location.hash = up.hash; }
   function questButton(q, label) {
     // with a path, progress lives only on the path
     var finished = path ? !!playedQuests(pathState())[q.id] : campaign().done.indexOf(q.id) >= 0;
@@ -681,12 +714,63 @@
 
   function home(view) {
     setTitle("Quest Companion");
-    if (path) { pathCard(view); statusStrip(view); }
+    if (path) { pathCard(view); statusStrip(view); journey(view); }
     else view.append(el("h1", { textContent: "Quests" }));
     // without a path the contents are the way in; with one they are a fallback
     var all = el("details", { className: "contents", open: !path }, [el("summary", { textContent: "All contents in book order" })]);
     view.append(all);
     contents(all);
+  }
+
+  /* The way so far, oldest first, under the Now card: the last few steps, the
+     rest behind one tap. Only steps taken: nothing ahead is named. Each step
+     opens its quest or text, so a finished quest is one tap away. */
+  var TRAIL_SHOWN = 4;
+  function journey(view) {
+    var s = pathState();
+    if (!s.steps.length || foreign(s)) return;
+    var steps = [];
+    s.steps.forEach(function (step, i) {
+      var n = pnode(step.node);
+      // the Event-card draw between valley quests is no place of its own
+      if (n && n.kind !== "pool") steps.push({ id: step.node, n: n, step: step, now: i === s.steps.length - 1 && !s.done });
+    });
+    if (!steps.length) return;
+    var count = Object.keys(played(s)).length;
+    var list = el("ol", { className: "trail" });
+    var hidden = Math.max(0, steps.length - TRAIL_SHOWN);
+    steps.forEach(function (x, i) {
+      var item = trailItem(x);
+      if (i < hidden) item.className += " old";
+      list.append(item);
+    });
+    var box = el("section", { className: "journey" }, [
+      el("div", { className: "trail-head" }, [heading("Your path"),
+        el("span", { className: "meta", textContent: count + (count === 1 ? " quest" : " quests") + " played" })])]);
+    if (hidden) {
+      list.className += " short";
+      var more = button("Show all " + steps.length + " steps", function () {
+        list.className = list.className.replace(" short", "");
+        more.remove();
+      }, "link");
+      box.append(more);
+    }
+    box.append(list);
+    view.append(box);
+  }
+  function trailItem(x) {
+    var n = x.n, step = x.step, quest = n.kind === "quest";
+    var passing = step.revisit && !(n.revisit && n.revisit.replay);
+    var cls = x.now ? "now" : !quest ? "rd" : step.skipped || step.leftOpen ? "open" : passing ? "back" : "q";
+    var mark = { now: "●", rd: "", open: "–", back: "↩", q: "✓" }[cls];
+    var sub = [pageNote(x.id), passing ? "passing through" : step.revisit ? "played again" : "",
+      step.skipped ? "left for the deadline" : step.leftOpen ? "left open" : "", x.now ? "now" : ""];
+    var b = el("button", { type: "button" }, [el("span", { className: "mk", textContent: mark }),
+      el("span", { className: "txt" }, [nodeTitle(x.id), el("span", { className: "sub", textContent: sub.filter(Boolean).join(" · ") })])]);
+    if (quest) b.onclick = function () { openQuest(n.quest); };
+    else if (n.entry) b.onclick = function () { open(n.entry); };
+    else b.disabled = true;
+    return el("li", { className: cls }, [b]);
   }
 
   function contents(view) {
@@ -1250,16 +1334,16 @@
       view.append(box);
     });
 
-    // the way on: the next preparation step, or back to the quest
-    var m = entry.id.match(/^(.+)-(intro|setup|end|enc-[IV]+|int-[IV]+|ending)$/i);
-    var q = m && quests.find(function (x) { return x.id.toLowerCase() === m[1].toLowerCase(); });
+    // the way on: the next preparation step, then up to the quest (or wherever the text was opened from)
+    var q = questOf(entry.id);
+    var way = el("div", { className: "stack" });
     if (q) {
-      var nextOf = { intro: ["setup", "Next: Setup"], setup: ["end", "Next: Quest End"] }[m[2].toLowerCase()];
-      var way = el("div", { className: "stack" });
+      var nextOf = { intro: ["setup", "Next: Setup"], setup: ["end", "Next: Quest End"] }[entry.id.slice(q.id.length + 1).toLowerCase()];
       if (nextOf) { var nb = entryButton(nextOf[1], q.id + "-" + nextOf[0]); nb.className += " primary wide"; way.append(nb); }
-      way.append(button("‹ " + q.label, function () { openQuest(q.id); }, "wide"));
-      view.append(way);
     }
+    var back = upFrom("e", entry.id);
+    way.append(button("‹ " + back.label, function () { location.hash = back.hash; }, "wide"));
+    view.append(way);
 
     view.append(el("div", { className: "tools" }, [copyRow(function () { return entry.blocks; }), audioSlot(entry.id.toLowerCase())]));
   }
@@ -1664,8 +1748,17 @@
     else if (m[1] === "rules") rulesScreen(view, arg);
     else if (m[1] === "data") dataScreen(view);
     else home(view);
+    // texts keep the screen they were opened from; every other screen becomes it
+    if (m[1] === "q") base = { hash: "q/" + encodeURIComponent(arg), label: questLabel(arg) };
+    else if (m[1] !== "e" && TAB_LABELS.hasOwnProperty(m[1])) base = { hash: m[1], label: TAB_LABELS[m[1]] };
+    up = upFrom(m[1], arg);
     var back = document.getElementById("back");
-    if (back) back.style.visibility = m[1] ? "visible" : "hidden";
+    if (back) {
+      back.style.visibility = up ? "visible" : "hidden";
+      back.textContent = "";
+      back.append(el("span", { className: "chev", textContent: "‹" }), up ? el("span", { className: "to", textContent: up.label }) : "");
+      back.ariaLabel = up ? "Up to " + up.label : "Back";
+    }
     // the tab of the screen in front; quests and entries belong to "Now"
     var tab = { code: "code", rules: "rules", campaign: "campaign", data: "data" }[m[1]] || "";
     var links = document.querySelectorAll ? document.querySelectorAll("#tabs a") : [];
@@ -1675,7 +1768,7 @@
 
   window.QuestApp = {
     start: function () {
-      document.getElementById("back").onclick = function () { history.back(); };
+      document.getElementById("back").onclick = goUp;
       window.addEventListener("hashchange", function () { render(); });
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
       // phones start Web Audio only from a tap: any tap once a loop was wanted
